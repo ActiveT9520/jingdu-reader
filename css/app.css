@@ -131,6 +131,9 @@ svg{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-l
 .view-shelf{
   max-width:1080px;margin:0 auto;
   padding:calc(14px + var(--safe-t)) clamp(16px,4vw,32px) calc(92px + var(--safe-b));
+  /* 顶部再让出一点：桌面版式渲染时 env(safe-area-inset-top) 可能是 0，
+     这里给一个下限，避免标题贴着状态栏显得悬空 */
+  padding-top:max(30px,calc(16px + var(--safe-t)));
   display:flex;flex-direction:column;gap:18px;
 }
 .shelf-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:nowrap;}
@@ -1154,7 +1157,11 @@ body.box-dragging{
 
 /* ---------- 手机 ---------- */
 @media(max-width:640px){
-  .view-shelf{padding:calc(12px + var(--safe-t)) 16px calc(82px + var(--safe-b));gap:14px;}
+  .view-shelf{
+    padding:calc(12px + var(--safe-t)) 16px calc(82px + var(--safe-b));
+    padding-top:max(46px,calc(36px + var(--safe-t)));
+    gap:14px;
+  }
   .brand{gap:10px;}
   .brand-mark{width:42px;height:42px;border-radius:11px;}
   .brand-mark img{width:29px;}
