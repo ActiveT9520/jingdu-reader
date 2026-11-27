@@ -284,20 +284,23 @@
       el.innerHTML = `
         <div class="note-top">
           <button class="note-page">第 ${n.page} 页</button>
-          ${n.kind === 'highlight' ? `<span class="note-kind">${n.quote ? '旧高亮' : '画框'}</span>` : ''}
+          ${n.kind === 'highlight' ? `<i class="note-swatch" style="background:${esc(n.color || '#dc2626')}"></i><span class="note-kind">${n.quote ? '旧高亮' : '画框'}</span>` : ''}
           <span>${esc(JD.util.fmtDate(n.createdAt))}</span>
         </div>
         ${n.quote ? `<blockquote class="note-quote">${esc(n.quote)}</blockquote>` : ''}
-        ${!n.quote && n.kind === 'highlight' ? '<p class="note-text note-region">纸面上圈出的一个红框</p>' : ''}
+        ${!n.quote && n.kind === 'highlight' && !n.text ? '<p class="note-text note-region">还没有笔记，点「加笔记」写一句</p>' : ''}
         ${n.text ? `<p class="note-text">${esc(n.text)}</p>` : ''}
         <div class="note-tools">
           <button data-jump>跳到这一页</button>
+          ${n.kind === 'highlight' && !n.quote ? `<button data-edit>${n.text ? '编辑笔记' : '加笔记'}</button>` : ''}
           <button data-del>删除</button>
         </div>`;
       el.querySelector('[data-jump]').addEventListener('click', () => {
         JD.reader.scrollToPage(n.page, true);
         if (window.innerWidth < 900) JD.ui.closeSheet();
       });
+      const editBtn = el.querySelector('[data-edit]');
+      if (editBtn) editBtn.addEventListener('click', () => openComposer(n.page, '', n));
       el.querySelector('[data-del]').addEventListener('click', async () => {
         const yes = await JD.ui.confirm(
           n.kind === 'highlight' ? '删除这个画框？' : '删除这条笔记？删除后无法恢复。',
@@ -455,13 +458,81 @@
   const boxBar = document.getElementById('boxBar');
   const boxTip = document.getElementById('hlTip');
   const btnBox = document.getElementById('btnBox');
+  const boxColors = document.getElementById('boxColors');
+  const boxNoteBtn = document.getElementById('boxNoteBtn');
+  const boxNotePanel = document.getElementById('boxNotePanel');
+  const boxNoteText = document.getElementById('boxNoteText');
+  const boxSaveBtn = document.getElementById('boxSave');
 
   let boxMode = false;     // 画框模式（顶栏按钮开启）
   let boxSel = null;       // { pageEl, page, a:{u,v}, b:{u,v} } —— u/v 为页内 0~1 的比例
   let boxDrag = null;      // 正在拖的点：'a' | 'b'
   let boxTap = null;       // 按下时记一笔，抬手还在原地才算“点一下”
+  let boxColor = JD.settings.get('boxColor') || '#dc2626';
+  let boxNote = '';        // 当前这个框附带的笔记
 
   const clamp01 = v => Math.max(0, Math.min(1, v));
+
+  /* #dc2626 + 0.16 → rgba(220,38,38,.16)：填充跟着框色走 */
+  function hexA(hex, a) {
+    const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(String(hex || ''));
+    if (!m) return 'rgba(220,38,38,' + a + ')';
+    return `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${a})`;
+  }
+
+  function syncNoteBtn() {
+    if (boxNoteBtn) boxNoteBtn.classList.toggle('has-text', !!String(boxNote || '').trim());
+  }
+
+  function applyBoxColor() {
+    boxRectEl.style.borderColor = boxColor;
+    boxRectEl.style.background = hexA(boxColor, 0.16);
+    boxA.style.background = boxColor;
+    boxB.style.background = boxColor;
+    if (boxSaveBtn) {
+      boxSaveBtn.style.background = boxColor;
+      // 浅色（比如琥珀）上白字看不清，换成深墨色
+      const lin = (hexA(boxColor, 1).match(/\d+/g) || [220, 38, 38])
+        .slice(0, 3)
+        .reduce((s, v, i) => s + (+v) * [0.2126, 0.7152, 0.0722][i], 0) / 255;
+      boxSaveBtn.style.color = lin > 0.62 ? '#241f19' : '#fff';
+    }
+    if (boxColors) {
+      boxColors.querySelectorAll('button[data-color]').forEach(b => {
+        const on = b.dataset.color === boxColor;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+      });
+    }
+  }
+
+  function setBoxColor(c) {
+    if (!c) return;
+    boxColor = c;
+    JD.settings.set({ boxColor: c });
+    applyBoxColor();
+  }
+
+  function closeBoxNote() {
+    if (!boxNotePanel) return;
+    if (boxNoteText) boxNote = boxNoteText.value;
+    boxNotePanel.hidden = true;
+    syncNoteBtn();
+  }
+
+  function toggleBoxNote(force) {
+    if (!boxNotePanel) return;
+    const open = force === undefined ? boxNotePanel.hidden : !!force;
+    if (open) {
+      boxNotePanel.hidden = false;
+      // 贴在保存条下面，颜色/按钮换行时也不会盖住
+      const r = boxBar ? boxBar.getBoundingClientRect() : null;
+      if (r && r.height) boxNotePanel.style.top = Math.round(r.bottom + 6) + 'px';
+      setTimeout(() => boxNoteText && boxNoteText.focus(), 80);
+    } else {
+      closeBoxNote();
+    }
+  }
 
   function pageAtPoint(x, y) {
     const els = document.querySelectorAll('#pages > .page');
@@ -489,6 +560,7 @@
     boxA.hidden = true;
     boxB.hidden = true;
     if (boxBar) boxBar.hidden = true;
+    closeBoxNote();
   }
 
   function paintBox() {
@@ -509,6 +581,7 @@
     boxA.style.top = p.ay + 'px';
     boxB.style.left = p.bx + 'px';
     boxB.style.top = p.by + 'px';
+    applyBoxColor();
     boxLayer.hidden = false;
     boxA.hidden = false;
     boxB.hidden = false;
@@ -568,6 +641,9 @@
     boxDrag = null;
     boxTap = null;
     hideBoxUI();
+    boxNote = '';
+    if (boxNoteText) boxNoteText.value = '';
+    syncNoteBtn();
     if (boxMode && boxTip) boxTip.hidden = false;
     document.body.classList.remove('box-dragging');
   }
@@ -591,20 +667,22 @@
     if (!currentBook || !boxSel) return;
     if (!boxBigEnough()) { JD.ui.toast('框太小了，拖大一点再保存', 'err', 2400); return; }
     const page = boxSel.page;
+    const text = String((boxNoteText && boxNoteText.value) || boxNote || '').trim();
     JD.notes.add({
       bookId: currentBook.id,
       page,
       quote: '',
-      text: '',
+      text,
       kind: 'highlight',
       box: true,
+      color: boxColor,
       hl: { mode: 'page', parts: boxParts() },
     });
     JD.reader.refreshHighlights();
     JD.reader.updateBadge();
     JD.notesPage.updateBadge();
     renderNotes();
-    JD.ui.toast('画框已保存');
+    JD.ui.toast(text ? '画框和笔记已保存' : '画框已保存');
     setBoxMode(false);
   }
 
@@ -612,6 +690,7 @@
   viewReader.addEventListener('pointerdown', e => {
     if (!boxMode || boxSel) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.target.closest && e.target.closest('.hl-mark')) return;
     if (!pageAtPoint(e.clientX, e.clientY)) return;
     boxTap = { x: e.clientX, y: e.clientY, moved: false };
   }, true);
@@ -685,20 +764,45 @@
   const hlTipCancel = document.getElementById('hlTipCancel');
   if (hlTipCancel) hlTipCancel.addEventListener('click', () => setBoxMode(false));
 
+  /* 颜色 / 笔记 / 保存 这一排 */
+  if (boxColors) {
+    boxColors.querySelectorAll('button[data-color]').forEach(b => {
+      b.addEventListener('click', e => { e.stopPropagation(); setBoxColor(b.dataset.color); });
+    });
+  }
+  if (boxNoteBtn) {
+    boxNoteBtn.addEventListener('click', e => { e.stopPropagation(); toggleBoxNote(); });
+  }
+  if (boxNoteText) {
+    boxNoteText.addEventListener('input', () => { boxNote = boxNoteText.value; syncNoteBtn(); });
+    boxNoteText.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); toggleBoxNote(false); }
+      else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); saveBox(); }
+    });
+  }
+  const boxNoteDone = document.getElementById('boxNoteDone');
+  if (boxNoteDone) boxNoteDone.addEventListener('click', () => toggleBoxNote(false));
+  applyBoxColor();
+
   /* 点到别处就收起文字浮标 */
   document.addEventListener('pointerdown', e => {
-    if (e.target.closest && e.target.closest('.box-handle, .box-bar')) return;
+    if (e.target.closest && e.target.closest('.box-handle, .box-bar, .box-note-panel')) return;
     if (!selPop.hidden && !selPop.contains(e.target)) hideSelPop();
   });
 
   /* ================= 笔记编辑弹窗 ================= */
-  function openComposer(page, quote) {
+  const composerTitle = $('#composerTitle');
+
+  function openComposer(page, quote, note) {
     if (!currentBook) return;
+    const editing = !!(note && note.id);
     composerQuote.textContent = quote || '';
-    composerText.value = '';
-    composerPage.textContent = `记录在第 ${page} 页`;
-    composer.dataset.page = String(page || JD.reader.currentPage);
+    composerText.value = editing ? (note.text || '') : '';
+    composerPage.textContent = editing ? `第 ${note.page} 页的笔记` : `记录在第 ${page} 页`;
+    composer.dataset.page = String((editing ? note.page : page) || JD.reader.currentPage);
     composer.dataset.quote = quote || '';
+    composer.dataset.note = editing ? note.id : '';
+    if (composerTitle) composerTitle.textContent = editing ? '编辑笔记' : '新增笔记';
     JD.ui.openModal(composer);
     setTimeout(() => composerText.focus(), 120);
   }
@@ -706,7 +810,19 @@
   function saveComposer() {
     const page = parseInt(composer.dataset.page, 10) || JD.reader.currentPage;
     const quote = composer.dataset.quote || '';
+    const editId = composer.dataset.note || '';
     const text = composerText.value.trim();
+
+    if (editId) {
+      JD.notes.update(editId, { text });
+      JD.ui.closeModal(composer);
+      JD.reader.refreshHighlights();   // 有没有笔记决定框上那颗小圆点
+      renderNotes();
+      JD.notesPage.updateBadge();
+      JD.ui.toast(text ? '笔记已更新' : '笔记已清空');
+      return;
+    }
+
     if (!text && !quote) { JD.ui.toast('写点什么再保存吧', 'err'); return; }
     JD.notes.add({ bookId: currentBook.id, page, quote, text });
     JD.ui.closeModal(composer);
@@ -724,6 +840,17 @@
     openComposer(JD.reader.currentPage, '');
   });
   $('#btnExportNotes').addEventListener('click', exportNotes);
+
+  /* 点画框右上角那颗小圆点 → 编辑它附带的笔记 */
+  document.addEventListener('click', e => {
+    const mark = e.target.closest && e.target.closest('.hl-mark');
+    if (!mark || boxMode) return;
+    const note = JD.notes.all().find(n => n.id === mark.dataset.note);
+    if (!note || !currentBook || note.bookId !== currentBook.id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openComposer(note.page, note.quote || '', note);
+  });
 
   /* ================= 键盘快捷键 ================= */
   document.addEventListener('keydown', e => {

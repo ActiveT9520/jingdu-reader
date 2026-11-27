@@ -77,11 +77,11 @@
       <div class="note${isHl ? ' hl' : ''}" data-note="${esc(n.id)}">
         <div class="note-top">
           <button class="note-page" data-jump>第 ${n.page} 页</button>
-          ${isHl ? `<span class="note-kind">${n.quote ? '旧高亮' : '画框'}</span>` : ''}
+          ${isHl ? `<i class="note-swatch" style="background:${esc(n.color || '#dc2626')}"></i><span class="note-kind">${n.quote ? '旧高亮' : '画框'}</span>` : ''}
           <span>${fmtDate(n.createdAt)}</span>
         </div>
         ${n.quote ? `<blockquote class="note-quote">${esc(n.quote)}</blockquote>` : ''}
-        ${!n.quote && isHl ? '<p class="note-text note-region">纸面上圈出的一个红框</p>' : ''}
+        ${!n.quote && isHl && !n.text ? '<p class="note-text note-region">纸面上圈出的一个框</p>' : ''}
         ${n.text ? `<p class="note-text">${esc(n.text)}</p>` : ''}
         <div class="note-tools">
           <button data-jump-text>跳到这一页</button>

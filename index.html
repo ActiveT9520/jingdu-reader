@@ -182,8 +182,28 @@
   </div>
 
   <div class="box-bar" id="boxBar" hidden>
-    <button id="boxSave" class="box-ok">保存画框</button>
+    <div class="box-colors" id="boxColors" role="radiogroup" aria-label="框的颜色">
+      <button data-color="#dc2626" style="--c:#dc2626" aria-label="红色" title="红色"></button>
+      <button data-color="#e0a11c" style="--c:#e0a11c" aria-label="黄色" title="黄色"></button>
+      <button data-color="#16a34a" style="--c:#16a34a" aria-label="绿色" title="绿色"></button>
+      <button data-color="#2563eb" style="--c:#2563eb" aria-label="蓝色" title="蓝色"></button>
+      <button data-color="#7c3aed" style="--c:#7c3aed" aria-label="紫色" title="紫色"></button>
+    </div>
+    <span class="box-sep" aria-hidden="true"></span>
+    <button id="boxNoteBtn" class="box-note" title="给这个框写笔记">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1 10-10-3-3L5 16z"/><path d="M14 6l3 3"/></svg>
+      笔记
+    </button>
+    <button id="boxSave" class="box-ok">保存</button>
     <button id="boxCancel" class="box-cancel">取消</button>
+  </div>
+
+  <div class="box-note-panel" id="boxNotePanel" hidden>
+    <textarea id="boxNoteText" rows="3" placeholder="给这个框写点笔记，可留空…"></textarea>
+    <div class="box-note-foot">
+      <span>会跟着这个框一起保存</span>
+      <button id="boxNoteDone">完成</button>
+    </div>
   </div>
 
   <div class="pager" id="pager">
@@ -285,7 +305,7 @@
 <!-- ============ 新增笔记 ============ -->
 <div class="modal" id="composer" hidden>
   <div class="modal-card">
-    <h3>新增笔记</h3>
+    <h3 id="composerTitle">新增笔记</h3>
     <div class="quote-box" id="composerQuote"></div>
     <textarea id="composerText" rows="5" placeholder="写下你的想法、疑问或联想…"></textarea>
     <div class="modal-foot">

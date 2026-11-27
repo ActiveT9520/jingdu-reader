@@ -4,6 +4,15 @@
   const JD = window.JD;
   const $ = s => document.querySelector(s);
 
+  /* #dc2626 + .16 → rgba(220,38,38,.16)：框的填充按框色生成 */
+  function tint(hex, a) {
+    const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(String(hex || ''));
+    if (!m) return 'rgba(220,38,38,' + a + ')';
+    return `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${a})`;
+  }
+
+  const BOX_COLOR = '#dc2626';
+
   class Reader {
     constructor() {
       this.el = {
@@ -433,13 +442,23 @@
       });
     }
 
-    // 某一页上属于当前模式的高亮片段
+    // 某一页上属于当前模式的框片段（带上颜色与笔记，画的时候一起用）
     hlParts(page, mode) {
       const out = [];
       for (const note of this.hlNotes) {
         const hl = note.hl;
         if (!hl || hl.mode !== mode) continue;
-        (hl.parts || []).forEach(p => { if (p.page === page) out.push(p); });
+        const color = /^#[0-9a-f]{6}$/i.test(note.color || '') ? note.color : BOX_COLOR;
+        (hl.parts || []).forEach(p => {
+          if (p.page !== page) return;
+          out.push({
+            rects: p.rects || [],
+            ranges: p.ranges || [],
+            color,
+            noteId: note.id,
+            text: note.text || '',
+          });
+        });
       }
       return out;
     }
@@ -448,11 +467,14 @@
     paintHighlights(holder, page) {
       const old = holder.querySelector('.hl-layer');
       if (old) old.remove();
+      holder.querySelectorAll('.hl-mark').forEach(el => el.remove());
       const parts = this.hlParts(page, 'page');
       if (!parts.length) return;
       const layer = document.createElement('div');
       layer.className = 'hl-layer';
+      const marks = [];
       parts.forEach(part => {
+        let last = null;
         (part.rects || []).forEach(r => {
           if (!(r.w > 0) || !(r.h > 0)) return;
           const i = document.createElement('i');
@@ -460,13 +482,29 @@
           i.style.top = r.t + '%';
           i.style.width = r.w + '%';
           i.style.height = r.h + '%';
+          i.style.setProperty('--line', part.color);
+          i.style.setProperty('--fill', tint(part.color, 0.16));
           layer.appendChild(i);
+          last = r;
         });
+        // 有笔记的框，在最后一个矩形右上角挂一颗小圆点
+        if (last && part.text) marks.push({ r: last, color: part.color, id: part.noteId });
       });
       if (!layer.childNodes.length) return;
       const textLayer = holder.querySelector('.textLayer');
       if (textLayer) holder.insertBefore(layer, textLayer);
       else holder.appendChild(layer);
+
+      marks.forEach(m => {
+        const b = document.createElement('b');
+        b.className = 'hl-mark';
+        b.dataset.note = m.id;
+        b.title = '查看 / 编辑这个框的笔记';
+        b.style.left = (m.r.l + m.r.w) + '%';
+        b.style.top = m.r.t + '%';
+        b.style.color = m.color;
+        holder.appendChild(b);
+      });
     }
 
     // 文字重排：把段落重新切成「文字 + <mark> + 文字」，偏移全部基于纯文本
