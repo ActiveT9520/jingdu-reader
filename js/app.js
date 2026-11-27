@@ -982,6 +982,10 @@
 
   /* ================= 启动 ================= */
   async function boot() {
+    /* 最先做的一件事：并行把阅读引擎 + worker 取下来（约 0.4MB，CDN 上不到 1 秒）。
+       用户还在看书架，引擎就已经装好，点开书不用再等。 */
+    if (JD.warmPdf) JD.warmPdf();
+
     JD.shelf.init();
     JD.notesPage.init();
     await JD.shelf.refresh();
@@ -992,9 +996,6 @@
     if (!('ontouchstart' in window)) {
       document.body.classList.add('has-hover');
     }
-
-    /* 书架已经可见，再空闲时悄悄把 PDF 引擎取下来 */
-    if (JD.prefetchPdf) JD.prefetchPdf();
   }
 
   window.JD.app = { openBook, backToShelf, showShelf, openSettings, openNotes, goTab };

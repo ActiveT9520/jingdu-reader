@@ -158,8 +158,18 @@
       }
 
       try {
-        this.setStatus('正在准备阅读引擎…');
+        this.setStatus(JD.firstEngineLoad ? '正在加载阅读引擎（首次约 0.4MB，之后秒开）…' : '正在准备阅读引擎…');
         await JD.loadPdf();
+      } catch (e) {
+        console.error(e);
+        this._restoring = false;
+        this.setStatus('阅读引擎没加载出来，检查网络后重试');
+        if (JD.ui && JD.ui.toast) JD.ui.toast('阅读引擎加载失败，请检查网络', 'err', 3200);
+        return;
+      }
+
+      try {
+        this.setStatus('正在解析文档…');
         this.loadTask = pdfjsLib.getDocument({
           data,
           cMapUrl: 'vendor/cmaps/',

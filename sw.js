@@ -1,9 +1,12 @@
 /* 静读 Service Worker：让第二次打开走本地缓存，跨境线路慢也不怕 */
-const VERSION = 'v7';
+const VERSION = 'v8';
 const SHELL = 'jingdu-shell-' + VERSION;
 const RUNTIME = 'jingdu-rt-' + VERSION;
 
-/* 应用外壳：体积很小，装一次就够 */
+/* 应用外壳：体积很小，装一次就够。
+   注意：不再预缓存 vendor 里的 PDF 引擎（1.4MB）——引擎改从国内 CDN 取，
+   这里跟着一起下载只会抢首屏的带宽。CDN 万一全挂，回落本地文件时
+   下面的运行时缓存会自动把它存下来。 */
 const SHELL_FILES = [
   './',
   './index.html',
@@ -16,7 +19,6 @@ const SHELL_FILES = [
   './js/notes-page.js',
   './js/reader.js',
   './js/app.js',
-  './vendor/pdf.min.js',
   './icon.svg',
   './manifest.json',
 ];
