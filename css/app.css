@@ -615,6 +615,44 @@ body.reading .progress-pill{opacity:0;}
   .sel-pop button svg{width:14px;height:14px;}
 }
 
+/* 双击高亮：预览色带 + 首尾拖拽圆点 */
+.hl-sel-layer{
+  position:fixed;inset:0;z-index:110;pointer-events:none;
+  overflow:hidden;
+}
+.hl-sel-rect{
+  position:absolute;border-radius:2px;
+  background:rgba(255,203,68,.5);
+  mix-blend-mode:multiply;
+}
+[data-paper="night"] .hl-sel-rect{background:rgba(226,170,62,.34);mix-blend-mode:screen;}
+
+.hl-handle{
+  position:fixed;z-index:136;
+  width:22px;height:22px;margin-left:-11px;
+  border-radius:50%;
+  background:#ffc93c;
+  border:2px solid #fff;
+  box-shadow:0 2px 9px rgba(0,0,0,.32);
+  touch-action:none;
+  cursor:grab;
+  animation:pop .12s ease;
+}
+.hl-handle::before{
+  content:"";position:absolute;left:50%;top:-9px;
+  width:2px;height:9px;margin-left:-1px;
+  background:#e0a51c;border-radius:1px;
+}
+.hl-handle:active{cursor:grabbing;transform:scale(1.08);}
+.hl-handle[hidden]{display:none;}
+
+body.hl-dragging{
+  user-select:none;-webkit-user-select:none;
+  cursor:grabbing;
+}
+body.hl-dragging .hl-sel-rect{background:rgba(255,196,52,.58);}
+
+
 /* ===========================================================
    抽屉 / 弹窗 / 提示
    =========================================================== */

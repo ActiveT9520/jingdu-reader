@@ -94,6 +94,7 @@
 
   function showShelf() {
     if (!viewReader.hidden) {
+      hideSelPop();
       JD.reader.destroy();
       viewReader.hidden = true;
       viewShelf.hidden = false;
@@ -341,6 +342,7 @@
   function hideSelPop() {
     selPop.hidden = true;
     pendingSel = null;
+    endHlSelect();
   }
 
   function nodeEl(node) {
@@ -443,14 +445,13 @@
     return out;
   }
 
-  function selectionInfo() {
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed) return null;
-    const text = sel.toString().replace(/\s+/g, ' ').trim();
-    if (text.length < 2) return null;
-    const el = nodeEl(sel.anchorNode);
+  /* 从一个 Range 里提炼出「文字 / 起始页 / 存盘用的方块」 */
+  function infoFromRange(range, minLen) {
+    if (!range) return null;
+    const text = range.toString().replace(/\s+/g, ' ').trim();
+    if (text.length < (minLen || 1)) return null;
+    const el = nodeEl(range.startContainer);
     if (!el || !viewReader.contains(el)) return null;
-    const range = sel.getRangeAt(0);
     const rect = range.getBoundingClientRect();
     if (!rect || (!rect.width && !rect.height)) return null;
 
@@ -470,6 +471,12 @@
     };
   }
 
+  function selectionInfo() {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+    return infoFromRange(sel.getRangeAt(0), 2);
+  }
+
   function positionSelPop(rect) {
     selPop.hidden = false;
     const w = selPop.offsetWidth;
@@ -477,7 +484,7 @@
     const cx = rect.left + rect.width / 2;
     const left = clamp(cx, w / 2 + 8, Math.max(w / 2 + 8, window.innerWidth - w / 2 - 8));
     let top = rect.top - 8;
-    if (top - h < 54) top = Math.min(window.innerHeight - 12, rect.bottom + h + 12);
+    if (top - h < 64) top = Math.min(window.innerHeight - 12, rect.bottom + h + 12);
     selPop.style.left = left + 'px';
     selPop.style.top = top + 'px';
   }
@@ -568,7 +575,270 @@
     clearSelection();
   });
 
+  /* ============ 双击开始高亮：拖动首尾圆点调整范围 ============ */
+  const hlPreview = document.createElement('div');
+  hlPreview.className = 'hl-sel-layer';
+  hlPreview.hidden = true;
+  document.body.appendChild(hlPreview);
+
+  const hStart = document.createElement('div');
+  hStart.className = 'hl-handle hl-h-start';
+  hStart.hidden = true;
+  const hEnd = document.createElement('div');
+  hEnd.className = 'hl-handle hl-h-end';
+  hEnd.hidden = true;
+  document.body.appendChild(hStart);
+  document.body.appendChild(hEnd);
+
+  let hlRange = null;
+  let hlFrom = null;
+  let hlTo = null;
+  let hlDrag = null;
+
+  /* 屏幕坐标落在哪个字符上 */
+  function caretAt(x, y) {
+    if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) return null;
+    try {
+      if (document.caretRangeFromPoint) return document.caretRangeFromPoint(x, y);
+      if (document.caretPositionFromPoint) {
+        const p = document.caretPositionFromPoint(x, y);
+        if (!p) return null;
+        const r = document.createRange();
+        r.setStart(p.offsetNode, p.offset);
+        r.collapse(true);
+        return r;
+      }
+    } catch (e) { /* 老浏览器不支持就算了 */ }
+    return null;
+  }
+
+  /* a 在 b 前面返回负数 */
+  function cmpPoints(a, b) {
+    if (a.n === b.n) return a.o - b.o;
+    try {
+      const r = document.createRange();
+      r.setStart(a.n, a.o);
+      r.collapse(true);
+      return r.comparePoint(b.n, b.o);
+    } catch (e) { return 0; }
+  }
+
+  function selRects(range) {
+    return Array.from(range.getClientRects()).filter(r => r.width > 1 && r.height > 1);
+  }
+
+  /* 选区行盒比文字高，按这一行字号取色带，和存下来画的高度保持一致 */
+  function bandOf(r) {
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    let fs = 0;
+    if (document.elementsFromPoint) {
+      for (const el of document.elementsFromPoint(cx, cy)) {
+        if (el.tagName === 'SPAN' && el.closest('.textLayer')) {
+          const v = parseFloat(el.style.fontSize) || 0;
+          if (v && v <= r.height) { fs = v; break; }
+        }
+      }
+    }
+    const h = fs ? Math.min(r.height, fs) : r.height / 1.42;
+    return { left: r.left, top: cy - h / 2, width: r.width, height: h };
+  }
+
+  function paintSelection() {
+    if (!hlRange) return;
+    hlPreview.innerHTML = '';
+    selRects(hlRange).forEach(r => {
+      const b = bandOf(r);
+      const d = document.createElement('div');
+      d.className = 'hl-sel-rect';
+      d.style.left = b.left + 'px';
+      d.style.top = b.top + 'px';
+      d.style.width = b.width + 'px';
+      d.style.height = b.height + 'px';
+      hlPreview.appendChild(d);
+    });
+    hlPreview.hidden = false;
+  }
+
+  function placeHandles() {
+    if (!hlRange) { hStart.hidden = true; hEnd.hidden = true; return; }
+    const rs = selRects(hlRange);
+    if (!rs.length) { hStart.hidden = true; hEnd.hidden = true; return; }
+    const first = rs[0];
+    const last = rs[rs.length - 1];
+    hStart.hidden = false;
+    hEnd.hidden = false;
+    hStart.style.left = first.left + 'px';
+    hStart.style.top = (first.bottom - 3) + 'px';
+    hEnd.style.left = last.right + 'px';
+    hEnd.style.top = (last.bottom - 3) + 'px';
+  }
+
+  function buildRange() {
+    const r = document.createRange();
+    r.setStart(hlFrom.n, hlFrom.o);
+    r.setEnd(hlTo.n, hlTo.o);
+    hlRange = r;
+  }
+
+  function syncPendingSel() {
+    const info = hlRange ? infoFromRange(hlRange, 1) : null;
+    pendingSel = info;
+    return info;
+  }
+
+  function endHlSelect() {
+    hlRange = null; hlFrom = null; hlTo = null; hlDrag = null;
+    hlPreview.hidden = true;
+    hlPreview.innerHTML = '';
+    hStart.hidden = true;
+    hEnd.hidden = true;
+    document.body.classList.remove('hl-dragging');
+  }
+
+  function hintHl() {
+    if (JD.settings.get('hlHint')) return;
+    JD.settings.set({ hlHint: true });
+    JD.ui.toast('双击选字后，拖动两端圆点可以调整范围');
+  }
+
+  function startHlAt(x, y) {
+    if (!(document.caretRangeFromPoint || document.caretPositionFromPoint)) {
+      JD.ui.toast('这个浏览器不支持双击高亮，请长按选字后点「高亮」', 'err', 3200);
+      return;
+    }
+    const caret = caretAt(x, y);
+    if (!caret) return;
+    const el = nodeEl(caret.startContainer);
+    if (!el || !viewReader.contains(el)) return;
+    if (el.closest('#tabbar, .sel-pop, .hl-handle')) return;
+
+    const node = caret.startContainer;
+    if (!node || node.nodeType !== 3) return;
+    const txt = node.nodeValue || '';
+    if (!txt.length) return;
+    let a = caret.startOffset;
+    let b = a + 1;
+    if (a >= txt.length) { a = txt.length - 1; b = txt.length; }
+    if (a < 0) return;
+
+    // 落点常常正好压在空格或标点上，往后（必要时往前）扩到有真字为止
+    const blank = s => !s.replace(/\s+/g, '');
+    let guard = 0;
+    while (blank(txt.slice(a, b)) && guard++ < 64) {
+      if (b < txt.length) b++;
+      else if (a > 0) a--;
+      else break;
+    }
+    // 落在英文单词里就整词选中，中文按字
+    const ch = txt[a] || '';
+    if (/[A-Za-z0-9]/.test(ch)) {
+      while (a > 0 && /[A-Za-z0-9'’-]/.test(txt[a - 1])) a--;
+      while (b < txt.length && /[A-Za-z0-9'’-]/.test(txt[b])) b++;
+    }
+
+    hideSelPop();     // 先清掉原生浮标（内部会 teardown 旧选区）
+    clearSelection();
+
+    hlFrom = { n: node, o: a };
+    hlTo = { n: node, o: Math.min(b, txt.length) };
+    buildRange();
+    paintSelection();
+    placeHandles();
+    const info = syncPendingSel();
+    if (info) positionSelPop(info.rect);
+    hintHl();
+  }
+
+  function beginDrag(which, e) {
+    if (!hlRange) return;
+    e.preventDefault();
+    e.stopPropagation();
+    hlDrag = which;
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    document.body.classList.add('hl-dragging');
+  }
+
+  function onDragMove(e) {
+    if (!hlDrag) return;
+    e.preventDefault();
+    const caret = caretAt(e.clientX, e.clientY - 16);   // 圆点在文字下方，往上探一行
+    if (!caret) return;
+    const el = nodeEl(caret.startContainer);
+    if (!el || !viewReader.contains(el)) return;
+    const pt = { n: caret.startContainer, o: caret.startOffset };
+
+    if (hlDrag === 'start') {
+      if (cmpPoints(pt, hlTo) > 0) { hlFrom = hlTo; hlTo = pt; hlDrag = 'end'; }
+      else hlFrom = pt;
+    } else {
+      if (cmpPoints(pt, hlFrom) < 0) { hlTo = hlFrom; hlFrom = pt; hlDrag = 'start'; }
+      else hlTo = pt;
+    }
+    buildRange();
+    paintSelection();
+    placeHandles();
+    syncPendingSel();
+  }
+
+  function endDrag() {
+    if (!hlDrag) return;
+    hlDrag = null;
+    document.body.classList.remove('hl-dragging');
+    const info = syncPendingSel();
+    if (info) positionSelPop(info.rect);
+    else selPop.hidden = true;   // 拖成零宽时只收起浮标，圆点留着继续拖
+  }
+
+  [hStart, hEnd].forEach(h => {
+    h.addEventListener('pointerdown', e => beginDrag(h === hStart ? 'start' : 'end', e));
+    h.addEventListener('pointermove', onDragMove, { passive: false });
+    h.addEventListener('pointerup', endDrag);
+    h.addEventListener('pointercancel', endDrag);
+  });
+
+  /* 触屏双击：两次落下都在 340ms / 40px 内才算 */
+  let lastTap = null;
+  let tapFrom = null;
+
+  viewReader.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) { lastTap = null; tapFrom = null; return; }
+    tapFrom = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }, { passive: true });
+
+  viewReader.addEventListener('touchmove', e => {
+    if (!tapFrom || !e.touches[0]) return;
+    if (Math.hypot(e.touches[0].clientX - tapFrom.x, e.touches[0].clientY - tapFrom.y) > 12) {
+      tapFrom = null;
+      lastTap = null;
+    }
+  }, { passive: true });
+
+  viewReader.addEventListener('touchend', e => {
+    if (e.touches.length) return;
+    const t = e.changedTouches[0];
+    if (!t || !tapFrom) { tapFrom = null; return; }
+    const moved = Math.hypot(t.clientX - tapFrom.x, t.clientY - tapFrom.y);
+    tapFrom = null;
+    if (moved > 12) return;
+    const now = Date.now();
+    if (lastTap && now - lastTap.t < 340 && Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < 40) {
+      lastTap = null;
+      e.preventDefault();
+      startHlAt(t.clientX, t.clientY);
+    } else {
+      lastTap = { t: now, x: t.clientX, y: t.clientY };
+    }
+  }, { passive: false });
+
+  /* 鼠标双击 */
+  viewReader.addEventListener('dblclick', e => {
+    e.preventDefault();
+    startHlAt(e.clientX, e.clientY);
+  });
+
   document.addEventListener('pointerdown', e => {
+    if (e.target.closest && e.target.closest('.hl-handle')) return;
     if (!selPop.hidden && !selPop.contains(e.target)) hideSelPop();
   });
 
