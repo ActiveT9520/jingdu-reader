@@ -45,4 +45,9 @@ node server.js 8788
 
 ## 技术
 
-pdf.js 3.11.174（已本地化，含 cmaps 与标准字体，完全离线可用）、原生 ES 模块、IndexedDB + localStorage、hash 路由。无框架、无构建、无外部请求。
+pdf.js 3.11.174、原生 ES 模块、IndexedDB + localStorage、hash 路由。无框架、无构建。
+
+**阅读引擎怎么加载**：手机跨境访问 GitHub Pages 常常只有几十 KB/s，1.4MB 的引擎能等几十秒。所以引擎（`pdf.min.js` + `pdf.worker.min.js`，版本锁 3.11.174）运行时从国内 CDN 取，按
+`registry.npmmirror.com → cdn.npmmirror.com → fastly.jsdelivr.net → 本站 vendor/` 逐个回落，
+成功的源记在 localStorage，下次直接用。两个文件在启动时**并行预取**（此时用户还在看书架），
+CDN 带一年缓存，第二次以后基本零等待。`vendor/` 里那份是离线/全部 CDN 不可用时的兜底。
