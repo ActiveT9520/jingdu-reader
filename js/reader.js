@@ -418,13 +418,15 @@
       return ans + 1;
     }
 
-    /* ============ 高亮 ============ */
+    /* ============ 画框 ============ */
     loadHighlights() {
       this.hlNotes = [];
       this.hlPages = new Set();
       if (!this.book) return;
       JD.notes.all().forEach(n => {
         if (n.bookId !== this.book.id || n.kind !== 'highlight' || !n.hl) return;
+        // 只画「纸面矩形框」；早期按文字存的高亮不再显示
+        if (n.quote) return;
         if (!n.hl.parts || !n.hl.parts.length) return;
         this.hlNotes.push(n);
         n.hl.parts.forEach(p => { if (p.page) this.hlPages.add(p.page); });

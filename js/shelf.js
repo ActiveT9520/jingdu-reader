@@ -141,7 +141,7 @@
     const bits = [];
     if (pct) bits.push(`<b class="pct">${pct}%</b>`);
     if (noteCount) bits.push(`${noteCount} 笔记`);
-    if (hlCount) bits.push(`${hlCount} 高亮`);
+    if (hlCount) bits.push(`${hlCount} 画框`);
 
     const sub = home
       ? (prog && prog.at

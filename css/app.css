@@ -456,6 +456,8 @@ body.reading-open .tabbar{display:none;}
 .reader-sub{font-size:11.5px;color:var(--r-muted);margin-top:1px;}
 .reader-actions{display:flex;gap:2px;align-items:center;flex:none;}
 .reader-bar .icon-btn:hover{background:rgba(0,0,0,.06);}
+.reader-bar .icon-btn.on{background:rgba(220,38,38,.13);color:#c02626;}
+[data-paper="night"] .reader-bar .icon-btn.on{background:rgba(255,92,92,.18);color:#ff8a8a;}
 .reader-bar .icon-btn[data-act="back"] svg{width:24px;height:24px;stroke-width:2.1;}
 [data-paper="night"] .reader-bar .icon-btn:hover{background:rgba(255,255,255,.08);}
 .icon-btn.has-badge .badge{
@@ -499,14 +501,17 @@ body.reading-open .tabbar{display:none;}
 .textLayer ::selection{background:var(--r-sel);}
 .textLayer span::selection{background:var(--r-sel);}
 
-/* 高亮：原版版面用半透明色块盖在纸面上（不改动 PDF 本身） */
+/* 画框：红框 + 高透红色填充，盖在纸面上（不改动 PDF 本身） */
 .hl-layer{position:absolute;inset:0;pointer-events:none;}
 .hl-layer i{
-  position:absolute;border-radius:2px;
-  background:rgba(255,203,68,.5);
-  mix-blend-mode:multiply;
+  position:absolute;border-radius:1px;
+  background:rgba(226,42,42,.16);
+  box-shadow:inset 0 0 0 2px rgba(214,32,32,.82);
 }
-[data-paper="night"] .hl-layer i{background:rgba(226,170,62,.34);mix-blend-mode:screen;}
+[data-paper="night"] .hl-layer i{
+  background:rgba(255,70,70,.18);
+  box-shadow:inset 0 0 0 2px rgba(255,96,96,.8);
+}
 .page.flash::after{
   content:"";position:absolute;inset:0;background:rgba(200,140,80,.22);
   animation:flash .7s ease forwards;pointer-events:none;
@@ -620,7 +625,7 @@ body.reading .progress-pill{opacity:0;}
   .sel-pop button svg{width:14px;height:14px;}
 }
 
-/* 顶栏「高亮」→ 点选模式的提示条 */
+/* 顶栏「画框」→ 点选模式的提示条 */
 .hl-tip{
   position:fixed;left:50%;z-index:125;
   top:calc(58px + var(--safe-t));
@@ -634,52 +639,73 @@ body.reading .progress-pill{opacity:0;}
   animation:tipIn .16s ease;
 }
 @keyframes tipIn{from{opacity:0;transform:translate(-50%,-6px);}}
-.hl-tip span{opacity:.92;}
+.hl-tip span{opacity:.92;overflow:hidden;text-overflow:ellipsis;}
 .hl-tip button{
   flex:none;font-size:12px;color:#fff;
   padding:5px 10px;border-radius:999px;
   background:rgba(255,255,255,.16);
 }
 .hl-tip button:active{background:rgba(255,255,255,.28);}
-body.hl-picking .textLayer span{cursor:crosshair;}
-body.hl-picking .reflow p{cursor:crosshair;}
-
-/* 双击高亮：预览色带 + 首尾拖拽圆点 */
-.hl-sel-layer{
-  position:fixed;inset:0;z-index:110;pointer-events:none;
-  overflow:hidden;
+@media(max-width:420px){
+  .hl-tip{font-size:11.5px;max-width:calc(100vw - 16px);padding-left:11px;}
 }
-.hl-sel-rect{
-  position:absolute;border-radius:2px;
-  background:rgba(255,203,68,.5);
-  mix-blend-mode:multiply;
-}
-[data-paper="night"] .hl-sel-rect{background:rgba(226,170,62,.34);mix-blend-mode:screen;}
 
-.hl-handle{
+/* 画框模式：纸面上是十字光标，且不参与选字 */
+body.boxing .reader-scroll{touch-action:pan-y;}   /* 画框时禁掉双击缩放，滚动照旧 */
+body.boxing .textLayer,
+body.boxing .reflow{user-select:none;-webkit-user-select:none;}
+body.boxing .textLayer span,
+body.boxing .reflow p,
+body.boxing #pages > .page{cursor:crosshair;}
+
+/* 画框预览层：红框 + 高透填充 + 两个可拖圆点 */
+.box-layer{
+  position:fixed;inset:0;z-index:112;pointer-events:none;overflow:hidden;
+}
+.box-rect{
+  position:absolute;box-sizing:border-box;
+  border:2px solid #dc2626;border-radius:1px;
+  background:rgba(226,42,42,.16);
+  box-shadow:0 0 0 1px rgba(255,255,255,.5);
+}
+[data-paper="night"] .box-rect{
+  border-color:#ff5c5c;background:rgba(255,70,70,.18);
+  box-shadow:0 0 0 1px rgba(0,0,0,.45);
+}
+.box-handle{
   position:fixed;z-index:136;
-  width:22px;height:22px;margin-left:-11px;
+  width:24px;height:24px;margin:-12px 0 0 -12px;
   border-radius:50%;
-  background:#ffc93c;
-  border:2px solid #fff;
-  box-shadow:0 2px 9px rgba(0,0,0,.32);
-  touch-action:none;
-  cursor:grab;
+  background:#dc2626;border:2.5px solid #fff;
+  box-shadow:0 2px 9px rgba(0,0,0,.35);
+  touch-action:none;cursor:grab;
   animation:pop .12s ease;
 }
-.hl-handle::before{
-  content:"";position:absolute;left:50%;top:-9px;
-  width:2px;height:9px;margin-left:-1px;
-  background:#e0a51c;border-radius:1px;
-}
-.hl-handle:active{cursor:grabbing;transform:scale(1.08);}
-.hl-handle[hidden]{display:none;}
+.box-handle:active{cursor:grabbing;transform:scale(1.1);}
+.box-handle[hidden]{display:none;}
 
-body.hl-dragging{
-  user-select:none;-webkit-user-select:none;
-  cursor:grabbing;
+/* 画好之后的确认条：和顶部提示条同一位置，不会挡住底部提示 */
+.box-bar{
+  position:fixed;left:50%;transform:translateX(-50%);
+  top:calc(58px + var(--safe-t));z-index:140;
+  display:flex;align-items:center;gap:6px;padding:5px;
+  background:#241f19;border-radius:14px;
+  box-shadow:0 10px 30px rgba(0,0,0,.34);
+  animation:pop .14s ease;
 }
-body.hl-dragging .hl-sel-rect{background:rgba(255,196,52,.58);}
+.box-bar[hidden]{display:none;}
+.box-bar button{
+  color:#fff;font-size:13px;font-weight:500;line-height:1;
+  padding:10px 16px;border-radius:10px;white-space:nowrap;
+}
+.box-bar .box-ok{background:#dc2626;}
+.box-bar .box-ok:active{background:#b91c1c;}
+.box-bar .box-cancel{opacity:.82;}
+.box-bar .box-cancel:active{background:rgba(255,255,255,.16);}
+
+body.box-dragging{
+  user-select:none;-webkit-user-select:none;cursor:grabbing;
+}
 
 
 /* ===========================================================

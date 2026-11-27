@@ -48,7 +48,7 @@
     return `
       <div class="notes-empty">
         <svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 10h8M8 14h5"/></svg>
-        <div>还没有任何笔记或高亮。<br>读书时选中正文里的文字，可以高亮、复制，或点「记一条」摘录，<br>所有书的笔记与高亮都会汇总到这里。</div>
+        <div>还没有任何笔记或画框。<br>读书时点顶栏的画框按钮，在纸面上点一下就圈出一块红框；<br>选中正文里的文字可以复制，或点「记一条」摘录。所有书的记录都会汇总到这里。</div>
       </div>`;
   }
 
@@ -77,11 +77,11 @@
       <div class="note${isHl ? ' hl' : ''}" data-note="${esc(n.id)}">
         <div class="note-top">
           <button class="note-page" data-jump>第 ${n.page} 页</button>
-          ${isHl ? `<span class="note-kind">${n.quote ? '高亮' : '区域'}</span>` : ''}
+          ${isHl ? `<span class="note-kind">${n.quote ? '旧高亮' : '画框'}</span>` : ''}
           <span>${fmtDate(n.createdAt)}</span>
         </div>
         ${n.quote ? `<blockquote class="note-quote">${esc(n.quote)}</blockquote>` : ''}
-        ${!n.quote && isHl ? '<p class="note-text note-region">纸面上框选的一块区域</p>' : ''}
+        ${!n.quote && isHl ? '<p class="note-text note-region">纸面上圈出的一个红框</p>' : ''}
         ${n.text ? `<p class="note-text">${esc(n.text)}</p>` : ''}
         <div class="note-tools">
           <button data-jump-text>跳到这一页</button>

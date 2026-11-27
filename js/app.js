@@ -28,7 +28,6 @@
   let pendingSel = null;
   let openingId = null;   // 正在打开的书籍，避免 hashchange 重复加载
   let lastTab = 'home';   // 从哪个分页进的阅读器，返回时回到那里
-  let hlGuardUntil = 0;   // 刚用双击/长按建好选区时，短暂忽略系统原生选区
 
   /* ================= 分页切换 ================= */
   function applyTab(tab) {
@@ -96,7 +95,7 @@
   function showShelf() {
     if (!viewReader.hidden) {
       hideSelPop();
-      setPickMode(false);
+      setBoxMode(false);
       JD.reader.destroy();
       viewReader.hidden = true;
       viewShelf.hidden = false;
@@ -274,7 +273,7 @@
       notesList.innerHTML = `
         <div class="notes-empty">
           <svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 10h8M8 14h5"/></svg>
-          <div>还没有笔记或高亮。<br>选中正文里的文字，可以「高亮」「复制」，也可以「记一条」摘录下来。</div>
+          <div>还没有笔记或画框。<br>点顶栏的画框按钮，在纸面上点一下就能圈出一块红框；<br>选中正文里的文字，可以复制或「记一条」摘录下来。</div>
         </div>`;
       return;
     }
@@ -285,11 +284,11 @@
       el.innerHTML = `
         <div class="note-top">
           <button class="note-page">第 ${n.page} 页</button>
-          ${n.kind === 'highlight' ? `<span class="note-kind">${n.quote ? '高亮' : '区域'}</span>` : ''}
+          ${n.kind === 'highlight' ? `<span class="note-kind">${n.quote ? '旧高亮' : '画框'}</span>` : ''}
           <span>${esc(JD.util.fmtDate(n.createdAt))}</span>
         </div>
         ${n.quote ? `<blockquote class="note-quote">${esc(n.quote)}</blockquote>` : ''}
-        ${!n.quote && n.kind === 'highlight' ? '<p class="note-text note-region">纸面上框选的一块区域</p>' : ''}
+        ${!n.quote && n.kind === 'highlight' ? '<p class="note-text note-region">纸面上圈出的一个红框</p>' : ''}
         ${n.text ? `<p class="note-text">${esc(n.text)}</p>` : ''}
         <div class="note-tools">
           <button data-jump>跳到这一页</button>
@@ -301,7 +300,7 @@
       });
       el.querySelector('[data-del]').addEventListener('click', async () => {
         const yes = await JD.ui.confirm(
-          n.kind === 'highlight' ? '删除这条高亮？' : '删除这条笔记？删除后无法恢复。',
+          n.kind === 'highlight' ? '删除这个画框？' : '删除这条笔记？删除后无法恢复。',
           { title: '删除', okText: '删除', danger: true }
         );
         if (!yes) return;
@@ -341,114 +340,17 @@
     JD.ui.toast('笔记已导出为 Markdown');
   }
 
-  /* ================= 选中文字 → 高亮 / 复制 / 记笔记 ================= */
+  /* ================= 选中文字 → 复制 / 记笔记 ================= */
   function hideSelPop() {
     selPop.hidden = true;
     pendingSel = null;
-    endHlSelect();
   }
 
   function nodeEl(node) {
     return node && (node.nodeType === 1 ? node : node.parentElement);
   }
 
-  // 选区端点在某个段落里的字符偏移（用 Range 量，跨 <mark> 也准）
-  function offsetIn(root, node, offset) {
-    try {
-      const r = document.createRange();
-      r.selectNodeContents(root);
-      r.setEnd(node, offset);
-      return r.toString().length;
-    } catch (e) { return 0; }
-  }
-
-  /* 原版版面：把选区的每一行方块换算成「页内百分比」，存起来后
-     缩放 / 重新渲染 / 换纸张都不会错位 */
-  function pageParts(range) {
-    const pageEls = Array.from(document.querySelectorAll('#pages > .page'));
-    if (!pageEls.length) return [];
-    const rects = Array.from(range.getClientRects()).filter(r => r.width > 0.5 && r.height > 0.5);
-    const map = new Map();
-    rects.forEach(r => {
-      const cx = r.left + r.width / 2;
-      const cy = r.top + r.height / 2;
-      let hit = null;
-      for (const el of pageEls) {
-        const b = el.getBoundingClientRect();
-        if (cx >= b.left - 1 && cx <= b.right + 1 && cy >= b.top - 1 && cy <= b.bottom + 1) { hit = el; break; }
-      }
-      if (!hit) return;
-      const b = hit.getBoundingClientRect();
-      if (!b.width || !b.height) return;
-
-      // 选区的行盒按字体自带行高算，通常比文字本身高一截。
-      // 取这一行正文的字号当色块高度，并垂直居中，高亮才不会糊成一大条。
-      let fs = 0;
-      const spans = hit.querySelectorAll('.textLayer span');
-      for (const s of spans) {
-        const sb = s.getBoundingClientRect();
-        if (cx >= sb.left && cx <= sb.right && cy >= sb.top && cy <= sb.bottom) {
-          fs = parseFloat(s.style.fontSize) || 0;
-          break;
-        }
-      }
-      if (!fs || fs > r.height) {
-        for (const s of spans) {
-          const sb = s.getBoundingClientRect();
-          if (sb.right < r.left - 1 || sb.left > r.right + 1) continue;
-          if (sb.bottom < r.top || sb.top > r.bottom) continue;
-          const v = parseFloat(s.style.fontSize) || 0;
-          if (v > fs) fs = v;
-        }
-      }
-      const bandH = fs > 0 && fs <= r.height ? fs : r.height / 1.42;
-      const bandTop = cy - bandH / 2;
-
-      const page = parseInt(hit.dataset.p, 10);
-      if (!map.has(page)) map.set(page, []);
-      map.get(page).push({
-        l: +(((r.left - b.left) / b.width) * 100).toFixed(2),
-        t: +(((bandTop - b.top) / b.height) * 100).toFixed(2),
-        w: +((r.width / b.width) * 100).toFixed(2),
-        h: +((bandH / b.height) * 100).toFixed(2),
-      });
-    });
-    return Array.from(map, ([page, r]) => ({ page, rects: r }));
-  }
-
-  /* 文字重排：记录「第几段 + 段内起止偏移」，字号行距改了也能重新套上 */
-  function textParts(range) {
-    const ps = Array.from(document.querySelectorAll('#reflow p'));
-    const a = nodeEl(range.startContainer);
-    const b = nodeEl(range.endContainer);
-    const startP = a && a.closest('#reflow p');
-    const endP = b && b.closest('#reflow p');
-    if (!startP || !endP) return [];
-    const i0 = ps.indexOf(startP);
-    const i1 = ps.indexOf(endP);
-    if (i0 < 0 || i1 < 0 || i1 < i0) return [];
-
-    const out = [];
-    for (let i = i0; i <= i1; i++) {
-      const p = ps[i];
-      const sec = p.closest('.reflow-page');
-      if (!sec) continue;
-      const page = parseInt(sec.dataset.page, 10);
-      const total = p.textContent.length;
-      const s = i === i0 ? offsetIn(p, range.startContainer, range.startOffset) : 0;
-      const e = i === i1 ? offsetIn(p, range.endContainer, range.endOffset) : total;
-      if (e <= s) continue;
-      const idx = Array.from(sec.children).filter(el => el.tagName === 'P').indexOf(p);
-      if (idx < 0) continue;
-      const item = { p: idx, s, e };
-      const same = out.find(x => x.page === page);
-      if (same) same.ranges.push(item);
-      else out.push({ page, ranges: [item] });
-    }
-    return out;
-  }
-
-  /* 从一个 Range 里提炼出「文字 / 起始页 / 存盘用的方块」 */
+  /* 从一个 Range 里提炼出「文字 + 页码 + 屏幕位置」 */
   function infoFromRange(range, minLen) {
     if (!range) return null;
     const text = range.toString().replace(/\s+/g, ' ').trim();
@@ -457,21 +359,9 @@
     if (!el || !viewReader.contains(el)) return null;
     const rect = range.getBoundingClientRect();
     if (!rect || (!rect.width && !rect.height)) return null;
-
-    const inReflow = !!el.closest('#reflow');
-    const parts = inReflow ? textParts(range) : pageParts(range);
-    let page = parts.length ? parts[0].page : 0;
-    if (!page) {
-      const box = el.closest('[data-page]') || el.closest('[data-p]');
-      page = box ? parseInt(box.dataset.page || box.dataset.p, 10) : 0;
-    }
-    return {
-      text: text.slice(0, 500),
-      page: page || JD.reader.currentPage,
-      mode: inReflow ? 'text' : 'page',
-      parts,
-      rect,
-    };
+    const box = el.closest('[data-page]') || el.closest('[data-p]');
+    const page = box ? parseInt(box.dataset.page || box.dataset.p, 10) : 0;
+    return { text: text.slice(0, 500), page: page || JD.reader.currentPage, rect };
   }
 
   function selectionInfo() {
@@ -493,8 +383,7 @@
   }
 
   const handleSelection = JD.util.debounce(() => {
-    if (viewReader.hidden) return;
-    if (Date.now() < hlGuardUntil) return;   // 自己刚建好的选区，别被系统选字覆盖
+    if (viewReader.hidden || boxMode) return;
     const info = selectionInfo();
     if (!info) return;
     pendingSel = info;
@@ -529,41 +418,6 @@
     } catch (e) { return false; }
   }
 
-  function addHighlight(info) {
-    if (!currentBook) return;
-    if (!info.parts.length) {
-      JD.ui.toast('这块区域没法保存，换个位置再试', 'err', 3000);
-      return;
-    }
-    // 只有文字高亮按内容查重；纸面框选没有文字，按位置存就行
-    const dup = info.text && JD.notes.all().some(n =>
-      n.kind === 'highlight' && n.bookId === currentBook.id &&
-      n.page === info.page && n.quote === info.text);
-    if (dup) { JD.ui.toast('这段文字已经高亮过了'); return; }
-
-    JD.notes.add({
-      bookId: currentBook.id,
-      page: info.page,
-      quote: info.text,
-      text: '',
-      kind: 'highlight',
-      hl: { mode: info.mode, parts: info.parts },
-    });
-    JD.reader.refreshHighlights();
-    JD.reader.updateBadge();
-    JD.notesPage.updateBadge();
-    renderNotes();
-    JD.ui.toast('已高亮');
-  }
-
-  $('#selHlBtn').addEventListener('click', () => {
-    if (!pendingSel) return;
-    const info = pendingSel;
-    addHighlight(info);
-    hideSelPop();
-    clearSelection();
-  });
-
   $('#selCopyBtn').addEventListener('click', async () => {
     if (!pendingSel) return;
     const info = pendingSel;
@@ -580,29 +434,35 @@
     clearSelection();
   });
 
-  /* ============ 双击开始高亮：拖动首尾圆点调整范围 ============ */
-  const hlPreview = document.createElement('div');
-  hlPreview.className = 'hl-sel-layer';
-  hlPreview.hidden = true;
-  document.body.appendChild(hlPreview);
+  /* ============ 画框：点一下定 A 点，B 点自动生成，两个点都能拖 ============ */
+  const boxLayer = document.createElement('div');
+  boxLayer.className = 'box-layer';
+  boxLayer.hidden = true;
+  const boxRectEl = document.createElement('div');
+  boxRectEl.className = 'box-rect';
+  boxLayer.appendChild(boxRectEl);
+  document.body.appendChild(boxLayer);
 
-  const hStart = document.createElement('div');
-  hStart.className = 'hl-handle hl-h-start';
-  hStart.hidden = true;
-  const hEnd = document.createElement('div');
-  hEnd.className = 'hl-handle hl-h-end';
-  hEnd.hidden = true;
-  document.body.appendChild(hStart);
-  document.body.appendChild(hEnd);
+  const boxA = document.createElement('div');
+  boxA.className = 'box-handle';
+  boxA.hidden = true;
+  const boxB = document.createElement('div');
+  boxB.className = 'box-handle';
+  boxB.hidden = true;
+  document.body.appendChild(boxA);
+  document.body.appendChild(boxB);
 
-  let hlRange = null;
-  let hlFrom = null;
-  let hlTo = null;
-  let hlDrag = null;
-  let boxSel = null;       // 自由框选（扫描版 PDF 没有文字层，直接在纸面上画框）
-  let boxDrag = null;
+  const boxBar = document.getElementById('boxBar');
+  const boxTip = document.getElementById('hlTip');
+  const btnBox = document.getElementById('btnBox');
 
-  /* ===== 自由框选：扫描页没有文字可定位，就按纸面坐标圈一块 ===== */
+  let boxMode = false;     // 画框模式（顶栏按钮开启）
+  let boxSel = null;       // { pageEl, page, a:{u,v}, b:{u,v} } —— u/v 为页内 0~1 的比例
+  let boxDrag = null;      // 正在拖的点：'a' | 'b'
+  let boxTap = null;       // 按下时记一笔，抬手还在原地才算“点一下”
+
+  const clamp01 = v => Math.max(0, Math.min(1, v));
+
   function pageAtPoint(x, y) {
     const els = document.querySelectorAll('#pages > .page');
     for (const el of els) {
@@ -612,625 +472,224 @@
     return null;
   }
 
-  function clampToPage(pageEl, x, y) {
-    const b = pageEl.getBoundingClientRect();
+  /* 把手里的比例坐标换成屏幕像素：滚动、缩放、换纸色都能跟着走 */
+  function boxPoints() {
+    const pb = boxSel.pageEl.getBoundingClientRect();
     return {
-      x: Math.max(b.left, Math.min(b.right, x)),
-      y: Math.max(b.top, Math.min(b.bottom, y)),
+      pb,
+      ax: pb.left + boxSel.a.u * pb.width,
+      ay: pb.top + boxSel.a.v * pb.height,
+      bx: pb.left + boxSel.b.u * pb.width,
+      by: pb.top + boxSel.b.v * pb.height,
     };
   }
 
-  /* 框 → 页内百分比矩形（和文字高亮同一套存法，缩放/换纸色都不会错位） */
-  function boxParts() {
-    if (!boxSel || !boxSel.pageEl) return [];
-    const pb = boxSel.pageEl.getBoundingClientRect();
-    if (!pb.width || !pb.height) return [];
-    let x1 = Math.min(boxSel.l, boxSel.r) - pb.left;
-    let x2 = Math.max(boxSel.l, boxSel.r) - pb.left;
-    let y1 = Math.min(boxSel.t, boxSel.b) - pb.top;
-    let y2 = Math.max(boxSel.t, boxSel.b) - pb.top;
-    x1 = Math.max(0, Math.min(pb.width, x1));
-    x2 = Math.max(0, Math.min(pb.width, x2));
-    y1 = Math.max(0, Math.min(pb.height, y1));
-    y2 = Math.max(0, Math.min(pb.height, y2));
-    const pc = v => +(v * 100).toFixed(2);
-    return [{
-      page: boxSel.page,
-      rects: [{
-        l: pc(x1 / pb.width),
-        t: pc(y1 / pb.height),
-        w: pc((x2 - x1) / pb.width),
-        h: pc((y2 - y1) / pb.height),
-      }],
-    }];
+  function hideBoxUI() {
+    boxLayer.hidden = true;
+    boxA.hidden = true;
+    boxB.hidden = true;
+    if (boxBar) boxBar.hidden = true;
   }
 
-  /* 框选太小的当误触 */
-  function boxValid() {
-    if (!boxSel) return false;
-    const pb = boxSel.pageEl.getBoundingClientRect();
-    return Math.abs(boxSel.r - boxSel.l) > pb.width * 0.012 &&
-           Math.abs(boxSel.b - boxSel.t) > pb.height * 0.004;
+  function paintBox() {
+    if (!boxSel || !boxSel.pageEl || !boxSel.pageEl.isConnected) {
+      boxSel = null;
+      hideBoxUI();
+      return;
+    }
+    const p = boxPoints();
+    if (!p.pb.width || !p.pb.height) { hideBoxUI(); return; }
+    const l = Math.min(p.ax, p.bx);
+    const t = Math.min(p.ay, p.by);
+    boxRectEl.style.left = l + 'px';
+    boxRectEl.style.top = t + 'px';
+    boxRectEl.style.width = Math.abs(p.bx - p.ax) + 'px';
+    boxRectEl.style.height = Math.abs(p.by - p.ay) + 'px';
+    boxA.style.left = p.ax + 'px';
+    boxA.style.top = p.ay + 'px';
+    boxB.style.left = p.bx + 'px';
+    boxB.style.top = p.by + 'px';
+    boxLayer.hidden = false;
+    boxA.hidden = false;
+    boxB.hidden = false;
+    if (boxTip) boxTip.hidden = true;   // 有框了就把「点一下」的提示换成保存条
+    if (boxBar) boxBar.hidden = false;
   }
 
-  function boxPendingSel() {
-    if (!boxValid()) return null;
-    const parts = boxParts();
-    const r = parts[0].rects[0];
-    if (!(r.w > 0) || !(r.h > 0)) return null;
-    const pb = boxSel.pageEl.getBoundingClientRect();
-    const rect = {
-      left: pb.left + pb.width * r.l / 100,
-      top: pb.top + pb.height * r.t / 100,
-      width: pb.width * r.w / 100,
-      height: pb.height * r.h / 100,
-    };
-    return { text: '', page: boxSel.page, mode: 'page', parts, rect, box: true };
-  }
-
-  /* 双击/长按落在没有文字的纸上：给一个默认大小的框，之后拖圆点调范围 */
-  function startBoxAt(x, y) {
+  /* 点下去的地方是 A 点；B 点自动落在右下方，靠近纸边时自动翻到另一侧 */
+  function createBoxAt(x, y) {
     const pageEl = pageAtPoint(x, y);
     if (!pageEl) return false;
     const pb = pageEl.getBoundingClientRect();
-    const p = clampToPage(pageEl, x, y);
-    const halfW = pb.width * 0.26;
-    const halfH = Math.max(12, pb.height * 0.022);
-    hideSelPop();
-    clearSelection();
+    if (!pb.width || !pb.height) return false;
+
+    const u = clamp01((x - pb.left) / pb.width);
+    const v = clamp01((y - pb.top) / pb.height);
+    const du = 0.42;
+    const dv = Math.max(44, pb.height * 0.055) / pb.height;
+
+    let u2 = u + du;
+    let v2 = v + dv;
+    if (u2 > 1) u2 = clamp01(u - du);
+    if (v2 > 1) v2 = clamp01(v - dv);
+
     boxSel = {
       pageEl,
-      page: parseInt(pageEl.dataset.p, 10),
-      l: Math.max(pb.left, p.x - halfW),
-      r: Math.min(pb.right, p.x + halfW),
-      t: Math.max(pb.top, p.y - halfH),
-      b: Math.min(pb.bottom, p.y + halfH),
+      page: parseInt(pageEl.dataset.p, 10) || JD.reader.currentPage,
+      a: { u, v },
+      b: { u: u2, v: v2 },
     };
-    paintSelection();
-    placeHandles();
-    pendingSel = boxPendingSel();
-    if (pendingSel) positionSelPop(pendingSel.rect);
+    paintBox();
     return true;
   }
 
-  /* ===== 屏幕坐标 → 字符位置 =====
-     桌面 Chrome 用 caretRangeFromPoint 一次就能定位；iOS Safari 在 PDF 文字层上
-     经常返回的是元素节点（不是文字节点），或者干脆返回 null，所以这里必须有一套
-     不依赖原生 API 的兜底：拿元素几何位置 + Range 逐字测量，自己算出落点。 */
-
-  function nativeCaret(x, y) {
-    try {
-      if (document.caretRangeFromPoint) {
-        const r = document.caretRangeFromPoint(x, y);
-        if (r && r.startContainer && r.startContainer.nodeType === 3 &&
-            r.startContainer.parentElement && viewReader.contains(r.startContainer.parentElement)) {
-          return { n: r.startContainer, o: Math.min(r.startOffset, r.startContainer.length) };
-        }
-      }
-      if (document.caretPositionFromPoint) {
-        const p = document.caretPositionFromPoint(x, y);
-        if (p && p.offsetNode && p.offsetNode.nodeType === 3 &&
-            p.offsetNode.parentElement && viewReader.contains(p.offsetNode.parentElement)) {
-          return { n: p.offsetNode, o: Math.min(p.offset, p.offsetNode.length) };
-        }
-      }
-    } catch (e) { /* 忽略，走几何兜底 */ }
-    return null;
+  /* 存成「页内百分比矩形」，换缩放 / 换设备 / 换纸色都不会错位 */
+  function boxParts() {
+    if (!boxSel) return [];
+    const l = Math.min(boxSel.a.u, boxSel.b.u);
+    const t = Math.min(boxSel.a.v, boxSel.b.v);
+    const w = Math.abs(boxSel.b.u - boxSel.a.u);
+    const h = Math.abs(boxSel.b.v - boxSel.a.v);
+    const pc = v => +(v * 100).toFixed(2);
+    return [{
+      page: boxSel.page,
+      rects: [{ l: pc(l), t: pc(t), w: pc(w), h: pc(h) }],
+    }];
   }
 
-  /* 文本节点里离 (x,y) 最近的那个字的下标 */
-  function charAtInNode(tn, x, y) {
-    const len = tn.length;
-    if (!len) return 0;
-    const r = document.createRange();
-    let best = 0;
-    let bestScore = Infinity;
-    const test = i => {
-      r.setStart(tn, i);
-      r.setEnd(tn, i + 1);
-      const b = r.getBoundingClientRect();
-      if (!b.width && !b.height) return;      // 空白、换行没有盒子
-      const dy = y < b.top ? b.top - y : (y > b.bottom ? y - b.bottom : 0);
-      const dx = x < b.left ? b.left - x : (x > b.right ? x - b.right : 0);
-      const s = dy * 6 + dx;
-      if (s < bestScore) { bestScore = s; best = i; }
-    };
-    if (len <= 320) {
-      for (let i = 0; i < len; i++) test(i);
+  function boxBigEnough() {
+    if (!boxSel) return false;
+    return Math.abs(boxSel.b.u - boxSel.a.u) > 0.012 &&
+           Math.abs(boxSel.b.v - boxSel.a.v) > 0.005;
+  }
+
+  function clearBox() {
+    boxSel = null;
+    boxDrag = null;
+    boxTap = null;
+    hideBoxUI();
+    if (boxMode && boxTip) boxTip.hidden = false;
+    document.body.classList.remove('box-dragging');
+  }
+
+  function setBoxMode(on) {
+    boxMode = !!on;
+    document.body.classList.toggle('boxing', boxMode);
+    if (boxTip) boxTip.hidden = !boxMode;
+    if (btnBox) btnBox.classList.toggle('on', boxMode);
+    if (boxMode) {
+      hideSelPop();
+      clearSelection();
+      // 框是按纸面坐标存的，只在「原版版面」下有意义
+      if (JD.settings.get('mode') === 'text') applyMode('page');
     } else {
-      // 长段落先按整体宽度估算，再在附近细扫，避免逐字测量的开销
-      r.setStart(tn, 0);
-      r.setEnd(tn, len);
-      const all = r.getBoundingClientRect();
-      let est = all.width ? Math.round(((x - all.left) / all.width) * len) : 0;
-      est = Math.max(0, Math.min(len - 1, est));
-      const from = Math.max(0, est - 90);
-      const to = Math.min(len, est + 90);
-      for (let i = from; i < to; i++) test(i);
-      if (bestScore === Infinity) for (let i = 0; i < len; i += 3) test(i);
+      clearBox();
     }
-    return best;
   }
 
-  /* 几何兜底：先找离落点最近的文字行，再在这一行里找字 */
-  function geoCaret(x, y) {
-    const rows = [];
-    const reflow = document.getElementById('reflow');
-    if (reflow && !reflow.hidden) {
-      reflow.querySelectorAll('p').forEach(p => {
-        const pb = p.getBoundingClientRect();
-        if (pb.bottom < -40 || pb.top > window.innerHeight + 40) return;
-        p.childNodes.forEach(nd => {
-          if (nd.nodeType !== 3 || !nd.nodeValue || !nd.nodeValue.trim()) return;
-          rows.push({ node: nd });
-        });
-      });
-    } else {
-      document.querySelectorAll('#pages .page').forEach(pg => {
-        const pb = pg.getBoundingClientRect();
-        if (pb.bottom < -40 || pb.top > window.innerHeight + 40) return;
-        pg.querySelectorAll('.textLayer span').forEach(s => {
-          const b = s.getBoundingClientRect();
-          if (b.width < 1 || b.height < 1) return;
-          // 用 span 里最长的那段文字作为定位对象
-          let pick = null;
-          s.childNodes.forEach(nd => {
-            if (nd.nodeType === 3 && nd.nodeValue && nd.nodeValue.trim()) {
-              if (!pick || nd.nodeValue.length > pick.nodeValue.length) pick = nd;
-            }
-          });
-          if (pick) rows.push({ node: pick, top: b.top, bottom: b.bottom, left: b.left, right: b.right });
-        });
-      });
-    }
-    if (!rows.length) return null;
-
-    let best = null;
-    let bestScore = Infinity;
-    for (const row of rows) {
-      let b = row;
-      if (row.top == null) {
-        b = { top: 0, bottom: 0, left: 0, right: 0 };
-        const rb = row.node.parentElement && row.node.parentElement.getBoundingClientRect();
-        if (!rb) continue;
-        b = { top: rb.top, bottom: rb.bottom, left: rb.left, right: rb.right };
-      }
-      const dy = y < b.top ? b.top - y : (y > b.bottom ? y - b.bottom : 0);
-      const dx = x < b.left ? b.left - x : (x > b.right ? x - b.right : 0);
-      const s = dy * 6 + dx;
-      if (s < bestScore) { bestScore = s; best = row; }
-    }
-    if (!best) return null;
-    // 距离太远说明点到空白处了，不要瞎选
-    if (bestScore > 120) return null;
-    return { n: best.node, o: charAtInNode(best.node, x, y) };
+  function saveBox() {
+    if (!currentBook || !boxSel) return;
+    if (!boxBigEnough()) { JD.ui.toast('框太小了，拖大一点再保存', 'err', 2400); return; }
+    const page = boxSel.page;
+    JD.notes.add({
+      bookId: currentBook.id,
+      page,
+      quote: '',
+      text: '',
+      kind: 'highlight',
+      box: true,
+      hl: { mode: 'page', parts: boxParts() },
+    });
+    JD.reader.refreshHighlights();
+    JD.reader.updateBadge();
+    JD.notesPage.updateBadge();
+    renderNotes();
+    JD.ui.toast('画框已保存');
+    setBoxMode(false);
   }
 
-  function caretFromPoint(x, y) {
-    if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) return null;
-    return nativeCaret(x, y) || geoCaret(x, y);
-  }
+  /* 落点：点一下（不是滚动、不是拖页）才定框 */
+  viewReader.addEventListener('pointerdown', e => {
+    if (!boxMode || boxSel) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!pageAtPoint(e.clientX, e.clientY)) return;
+    boxTap = { x: e.clientX, y: e.clientY, moved: false };
+  }, true);
 
-  /* a 在 b 前面返回负数 */
-  function cmpPoints(a, b) {
-    if (a.n === b.n) return a.o - b.o;
-    try {
-      const r = document.createRange();
-      r.setStart(a.n, a.o);
-      r.collapse(true);
-      return r.comparePoint(b.n, b.o);
-    } catch (e) { return 0; }
-  }
+  viewReader.addEventListener('pointermove', e => {
+    if (!boxTap || boxSel) return;
+    if (Math.hypot(e.clientX - boxTap.x, e.clientY - boxTap.y) > 12) boxTap.moved = true;
+  }, { passive: true, capture: true });
 
-  function selRects(range) {
-    return Array.from(range.getClientRects()).filter(r => r.width > 1 && r.height > 1);
-  }
+  viewReader.addEventListener('pointerup', e => {
+    const t = boxTap;
+    boxTap = null;
+    if (!boxMode || boxSel || !t || t.moved) return;
+    if (Math.hypot(e.clientX - t.x, e.clientY - t.y) > 12) return;
+    if (!createBoxAt(t.x, t.y)) return;
+    e.preventDefault();
+  }, true);
 
-  /* 选区行盒比文字高，按这一行字号取色带，和存下来画的高度保持一致 */
-  function bandOf(r) {
-    const cx = r.left + r.width / 2;
-    const cy = r.top + r.height / 2;
-    let fs = 0;
-    if (document.elementsFromPoint) {
-      for (const el of document.elementsFromPoint(cx, cy)) {
-        if (el.tagName === 'SPAN' && el.closest('.textLayer')) {
-          const v = parseFloat(el.style.fontSize) || 0;
-          if (v && v <= r.height) { fs = v; break; }
-        }
-      }
-    }
-    const h = fs ? Math.min(r.height, fs) : r.height / 1.42;
-    return { left: r.left, top: cy - h / 2, width: r.width, height: h };
-  }
+  viewReader.addEventListener('pointercancel', () => { boxTap = null; }, true);
 
-  function paintSelection() {
-    if (!hlRange && !boxSel) return;
-    hlPreview.innerHTML = '';
-    if (boxSel) {
-      const d = document.createElement('div');
-      d.className = 'hl-sel-rect';
-      d.style.left = Math.min(boxSel.l, boxSel.r) + 'px';
-      d.style.top = Math.min(boxSel.t, boxSel.b) + 'px';
-      d.style.width = Math.abs(boxSel.r - boxSel.l) + 'px';
-      d.style.height = Math.abs(boxSel.b - boxSel.t) + 'px';
-      hlPreview.appendChild(d);
-    } else {
-      selRects(hlRange).forEach(r => {
-        const b = bandOf(r);
-        const d = document.createElement('div');
-        d.className = 'hl-sel-rect';
-        d.style.left = b.left + 'px';
-        d.style.top = b.top + 'px';
-        d.style.width = b.width + 'px';
-        d.style.height = b.height + 'px';
-        hlPreview.appendChild(d);
-      });
-    }
-    hlPreview.hidden = false;
-  }
-
-  function placeHandles() {
-    if (boxSel) {
-      const x1 = Math.min(boxSel.l, boxSel.r);
-      const y1 = Math.min(boxSel.t, boxSel.b);
-      const x2 = Math.max(boxSel.l, boxSel.r);
-      const y2 = Math.max(boxSel.t, boxSel.b);
-      hStart.hidden = false;
-      hEnd.hidden = false;
-      hStart.style.left = x1 + 'px';
-      hStart.style.top = (y1 - 11) + 'px';
-      hEnd.style.left = x2 + 'px';
-      hEnd.style.top = (y2 - 11) + 'px';
-      return;
-    }
-    if (!hlRange) { hStart.hidden = true; hEnd.hidden = true; return; }
-    const rs = selRects(hlRange);
-    if (!rs.length) { hStart.hidden = true; hEnd.hidden = true; return; }
-    const first = rs[0];
-    const last = rs[rs.length - 1];
-    hStart.hidden = false;
-    hEnd.hidden = false;
-    hStart.style.left = first.left + 'px';
-    hStart.style.top = (first.bottom - 3) + 'px';
-    hEnd.style.left = last.right + 'px';
-    hEnd.style.top = (last.bottom - 3) + 'px';
-  }
-
-  function buildRange() {
-    const r = document.createRange();
-    r.setStart(hlFrom.n, hlFrom.o);
-    r.setEnd(hlTo.n, hlTo.o);
-    hlRange = r;
-  }
-
-  function syncPendingSel() {
-    const info = hlRange ? infoFromRange(hlRange, 1) : null;
-    pendingSel = info;
-    return info;
-  }
-
-  function endHlSelect() {
-    hlRange = null; hlFrom = null; hlTo = null; hlDrag = null;
-    boxSel = null; boxDrag = null;
-    hlPreview.hidden = true;
-    hlPreview.innerHTML = '';
-    hStart.hidden = true;
-    hEnd.hidden = true;
-    document.body.classList.remove('hl-dragging');
-  }
-
-  function hintHl() {
-    if (JD.settings.get('hlHint')) return;
-    JD.settings.set({ hlHint: true });
-    JD.ui.toast('双击选字后，拖动两端圆点可以调整范围');
-  }
-
-  function startHlAt(x, y) {
-    const caret = caretFromPoint(x, y);
-    if (!caret) {
-      // 扫描版 / 图片页没有文字层，直接在纸面上框一块
-      if (startBoxAt(x, y)) {
-        if (!JD.settings.get('hlBoxHint')) {
-          JD.settings.set({ hlBoxHint: true });
-          JD.ui.toast('这一页没有文字层，已框住一小块，拖两个圆点调整', 'ok', 3000);
-        }
-      } else {
-        JD.ui.toast('这里没有可高亮的内容', 'err', 2000);
-      }
-      return;
-    }
-    const el = nodeEl(caret.n);
-    if (!el || !viewReader.contains(el)) return;
-    if (el.closest('#tabbar, .sel-pop, .hl-handle, .reader-bar')) return;
-
-    const node = caret.n;
-    if (!node || node.nodeType !== 3) return;
-    const txt = node.nodeValue || '';
-    if (!txt.length) return;
-
-    let a = Math.max(0, Math.min(caret.o, txt.length - 1));
-    let b = a + 1;
-    if (a >= txt.length) { a = txt.length - 1; b = txt.length; }
-    if (a < 0) return;
-
-    // 落点常常正好压在空格或标点上，往后（必要时往前）扩到有真字为止
-    const blank = s => !s.replace(/\s+/g, '');
-    let guard = 0;
-    while (blank(txt.slice(a, b)) && guard++ < 64) {
-      if (b < txt.length) b++;
-      else if (a > 0) a--;
-      else break;
-    }
-    // 落在英文单词里就整词选中，中文按字
-    const ch = txt[a] || '';
-    if (/[A-Za-z0-9]/.test(ch)) {
-      while (a > 0 && /[A-Za-z0-9'’-]/.test(txt[a - 1])) a--;
-      while (b < txt.length && /[A-Za-z0-9'’-]/.test(txt[b])) b++;
-    }
-
-    hideSelPop();     // 先清掉原生浮标（内部会 teardown 旧选区）
-    clearSelection();
-
-    hlFrom = { n: node, o: a };
-    hlTo = { n: node, o: Math.min(b, txt.length) };
-    buildRange();
-    paintSelection();
-    placeHandles();
-    const info = syncPendingSel();
-    if (info) positionSelPop(info.rect);
-    hintHl();
-  }
-
-  function beginDrag(which, e) {
-    if (boxSel) boxDrag = which;
-    else if (hlRange) hlDrag = which;
-    else return;
+  /* 拖 A / B 两个红点 */
+  function beginBoxDrag(which, e) {
+    if (!boxSel) return;
+    boxDrag = which;
     e.preventDefault();
     e.stopPropagation();
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-    document.body.classList.add('hl-dragging');
+    document.body.classList.add('box-dragging');
   }
 
-  function onDragMove(e) {
-    if (boxSel && boxDrag) {
-      e.preventDefault();
-      const p = clampToPage(boxSel.pageEl, e.clientX, e.clientY);
-      if (boxDrag === 'start') { boxSel.l = p.x; boxSel.t = p.y; }
-      else { boxSel.r = p.x; boxSel.b = p.y; }
-      paintSelection();
-      placeHandles();
-      pendingSel = boxPendingSel();
-      return;
-    }
-    if (!hlDrag) return;
+  function onBoxDrag(e) {
+    if (!boxDrag || !boxSel) return;
     e.preventDefault();
-    const caret = caretFromPoint(e.clientX, e.clientY - 16);   // 圆点在文字下方，往上探一行
-    if (!caret) return;
-    const el = nodeEl(caret.n);
-    if (!el || !viewReader.contains(el)) return;
-    const pt = { n: caret.n, o: caret.o };
-
-    if (hlDrag === 'start') {
-      if (cmpPoints(pt, hlTo) > 0) { hlFrom = hlTo; hlTo = pt; hlDrag = 'end'; }
-      else hlFrom = pt;
-    } else {
-      if (cmpPoints(pt, hlFrom) < 0) { hlTo = hlFrom; hlFrom = pt; hlDrag = 'start'; }
-      else hlTo = pt;
-    }
-    buildRange();
-    paintSelection();
-    placeHandles();
-    syncPendingSel();
+    const pb = boxSel.pageEl.getBoundingClientRect();
+    if (!pb.width || !pb.height) return;
+    boxSel[boxDrag] = {
+      u: clamp01((e.clientX - pb.left) / pb.width),
+      v: clamp01((e.clientY - pb.top) / pb.height),
+    };
+    paintBox();
   }
 
-  function endDrag() {
-    if (boxSel && boxDrag) {
-      boxDrag = null;
-      document.body.classList.remove('hl-dragging');
-      const info = boxPendingSel();
-      pendingSel = info;
-      if (info) positionSelPop(info.rect);
-      else selPop.hidden = true;   // 框太小只收浮标，圆点留着继续拖
-      return;
-    }
-    if (!hlDrag) return;
-    hlDrag = null;
-    document.body.classList.remove('hl-dragging');
-    const info = syncPendingSel();
-    if (info) positionSelPop(info.rect);
-    else selPop.hidden = true;   // 拖成零宽时只收起浮标，圆点留着继续拖
+  function endBoxDrag() {
+    if (!boxDrag) return;
+    boxDrag = null;
+    document.body.classList.remove('box-dragging');
+    paintBox();
   }
 
-  [hStart, hEnd].forEach(h => {
-    h.addEventListener('pointerdown', e => beginDrag(h === hStart ? 'start' : 'end', e));
-    h.addEventListener('pointermove', onDragMove, { passive: false });
-    h.addEventListener('pointerup', endDrag);
-    h.addEventListener('pointercancel', endDrag);
+  [boxA, boxB].forEach(h => {
+    h.addEventListener('pointerdown', e => beginBoxDrag(h === boxA ? 'a' : 'b', e));
+    h.addEventListener('pointermove', onBoxDrag, { passive: false });
+    h.addEventListener('pointerup', endBoxDrag);
+    h.addEventListener('pointercancel', endBoxDrag);
   });
 
-  /* 触屏手势：双击 / 长按 / 顶栏「高亮」按钮开的点选模式
-     —— iOS 的 Safari 双击会先被系统当成缩放，所以准备了三套入口，
-        任何一套能用也不会卡住用户 */
-  const DBL_MS = 430;      // 两次轻点的最长间隔（iOS 比桌面慢一点）
-  const DBL_PX = 46;       // 两次落点允许的偏移
-  const TAP_MOVE = 14;     // 超过这个位移就算滚动，不是轻点
-  const LONG_MS = 500;     // 按住多久开始选字
+  /* 滚动 / 转屏时框跟着纸面走；页面被回收就收掉，避免存进错位置 */
+  viewReader.addEventListener('scroll', () => { if (boxSel) paintBox(); }, true);
+  window.addEventListener('resize', () => { if (boxSel) paintBox(); });
 
-  let lastTap = null;
-  let tapFrom = null;
-  let longTimer = 0;
-  let hlPick = false;      // 点选模式
-  let boxFrom = null;      // 点选模式下按住拖动的起点
-
-  function setPickMode(on) {
-    hlPick = !!on;
-    document.body.classList.toggle('hl-picking', hlPick);
-    const tip = document.getElementById('hlTip');
-    if (tip) tip.hidden = !hlPick;
-  }
-
-  function resetTap() {
-    lastTap = null;
-    tapFrom = null;
-  }
-
-  function stopLong() {
-    if (longTimer) { clearTimeout(longTimer); longTimer = 0; }
-  }
-
-  function fireHl(x, y) {
-    hlGuardUntil = Date.now() + 800;
-    startHlAt(x, y);
-    setPickMode(false);
-  }
-
-  viewReader.addEventListener('touchstart', e => {
-    if (e.touches.length !== 1) { resetTap(); stopLong(); boxFrom = null; return; }
-    const t = e.touches[0];
-    tapFrom = { x: t.clientX, y: t.clientY, long: false };
-    if (hlPick) {
-      const pg = pageAtPoint(t.clientX, t.clientY);
-      boxFrom = pg ? { x: t.clientX, y: t.clientY, pageEl: pg } : null;
-    } else {
-      boxFrom = null;
-    }
-    stopLong();
-    longTimer = setTimeout(() => {
-      longTimer = 0;
-      if (!tapFrom || tapFrom.long) return;
-      tapFrom.long = true;
-      if (hlPick) return;                  // 点选模式下长按留给拖框
-      if (hlRange || boxSel) return;       // 已经有选区，别重复建
-      fireHl(tapFrom.x, tapFrom.y);
-    }, LONG_MS);
-  }, { passive: true });
-
-  viewReader.addEventListener('touchmove', e => {
-    const t = e.touches[0];
-    if (!t) return;
-
-    /* 点选模式下按住拖动：在纸面上画框（扫描版 PDF 主要靠这个） */
-    if (hlPick && boxFrom) {
-      if (!boxSel && Math.hypot(t.clientX - boxFrom.x, t.clientY - boxFrom.y) > 12) {
-        boxSel = {
-          pageEl: boxFrom.pageEl,
-          page: parseInt(boxFrom.pageEl.dataset.p, 10),
-          l: boxFrom.x, t: boxFrom.y, r: boxFrom.x, b: boxFrom.y,
-        };
-        document.body.classList.add('hl-dragging');
-        stopLong();
-        tapFrom = null;                    // 这一下已经变成拖框了，不算轻点
-        lastTap = null;
-      }
-      if (boxSel) {
-        e.preventDefault();                // 画框时别让页面跟着滚
-        const p = clampToPage(boxSel.pageEl, t.clientX, t.clientY);
-        boxSel.r = p.x;
-        boxSel.b = p.y;
-        paintSelection();
-        placeHandles();
-        pendingSel = boxPendingSel();
-      }
-      return;
-    }
-
-    if (!tapFrom) return;
-    if (Math.hypot(t.clientX - tapFrom.x, t.clientY - tapFrom.y) > TAP_MOVE) {
-      stopLong();
-      resetTap();
-    }
-  }, { passive: false });
-
-  viewReader.addEventListener('touchend', e => {
-    if (e.touches.length) return;
-    const t = e.changedTouches[0];
-    const from = tapFrom;
-    stopLong();
-    tapFrom = null;
-
-    /* 刚在纸面上画完一个框 */
-    if (boxSel) {
-      if (t) e.preventDefault();
-      boxFrom = null;
-      document.body.classList.remove('hl-dragging');
-      const info = boxPendingSel();
-      pendingSel = info;
-      if (info) {
-        positionSelPop(info.rect);
-        setPickMode(false);          // 框画好了，回到普通阅读，方便拖圆点
-      } else {
-        selPop.hidden = true;        // 框太小，圆点留着继续拖
-      }
-      return;
-    }
-    boxFrom = null;
-
-    if (!t || !from) return;
-    if (from.long) { lastTap = null; return; }
-    if (Math.hypot(t.clientX - from.x, t.clientY - from.y) > TAP_MOVE) return;
-
-    if (hlPick) {                          // 点选模式：一次轻点就选字
-      e.preventDefault();
-      fireHl(t.clientX, t.clientY);
-      return;
-    }
-
-    const now = Date.now();
-    const isDouble = lastTap && now - lastTap.t < DBL_MS &&
-      Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < DBL_PX;
-    if (isDouble) {
-      lastTap = null;
-      e.preventDefault();
-      fireHl(t.clientX, t.clientY);
-    } else {
-      lastTap = { t: now, x: t.clientX, y: t.clientY };
-    }
-  }, { passive: false });
-
-  /* iOS 有时会把第二次轻点变成 touchcancel（系统在判断手势），这一下也得算数，
-     否则用户会觉得"双击了但没反应" */
-  viewReader.addEventListener('touchcancel', e => {
-    const t = e.changedTouches && e.changedTouches[0];
-    const from = tapFrom;
-    stopLong();
-    tapFrom = null;
-    boxFrom = null;
-    document.body.classList.remove('hl-dragging');
-    if (!t || !from || from.long) return;
-    if (Math.hypot(t.clientX - from.x, t.clientY - from.y) > TAP_MOVE) return;
-    const now = Date.now();
-    const isDouble = lastTap && now - lastTap.t < DBL_MS &&
-      Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < DBL_PX;
-    if (isDouble) {
-      lastTap = null;
-      fireHl(t.clientX, t.clientY);
-    } else {
-      lastTap = { t: now, x: t.clientX, y: t.clientY };
-    }
-  }, { passive: true });
-
-  /* 鼠标双击 */
-  viewReader.addEventListener('dblclick', e => {
-    if (e.target.closest && e.target.closest('.hl-handle, .sel-pop, .reader-bar')) return;
-    e.preventDefault();
-    fireHl(e.clientX, e.clientY);
-  });
-
-  document.addEventListener('pointerdown', e => {
-    if (e.target.closest && e.target.closest('.hl-handle')) return;
-    if (!selPop.hidden && !selPop.contains(e.target)) hideSelPop();
-  });
-
-  /* 顶栏「高亮」按钮：给 iOS 这类双击不可靠的环境留一个必能用的入口 */
-  const btnHl = document.getElementById('btnHl');
-  if (btnHl) {
-    btnHl.addEventListener('click', e => {
+  if (btnBox) {
+    btnBox.addEventListener('click', e => {
       e.stopPropagation();
-      setPickMode(!hlPick);
+      setBoxMode(!boxMode);
     });
   }
+  const btnBoxSave = document.getElementById('boxSave');
+  if (btnBoxSave) btnBoxSave.addEventListener('click', saveBox);
+  const btnBoxCancel = document.getElementById('boxCancel');
+  if (btnBoxCancel) btnBoxCancel.addEventListener('click', () => setBoxMode(false));
   const hlTipCancel = document.getElementById('hlTipCancel');
-  if (hlTipCancel) hlTipCancel.addEventListener('click', () => setPickMode(false));
+  if (hlTipCancel) hlTipCancel.addEventListener('click', () => setBoxMode(false));
+
+  /* 点到别处就收起文字浮标 */
+  document.addEventListener('pointerdown', e => {
+    if (e.target.closest && e.target.closest('.box-handle, .box-bar')) return;
+    if (!selPop.hidden && !selPop.contains(e.target)) hideSelPop();
+  });
 
   /* ================= 笔记编辑弹窗 ================= */
   function openComposer(page, quote) {
@@ -1271,6 +730,10 @@
     if (viewReader.hidden) return;
     const tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea') return;
+    if (boxMode || boxSel) {
+      if (e.key === 'Escape') { e.preventDefault(); setBoxMode(false); return; }
+      if (e.key === 'Enter' && boxSel) { e.preventDefault(); saveBox(); return; }
+    }
     if (JD.ui.anyModalOpen || JD.ui.anySheetOpen) {
       if (e.key === 'Escape') { JD.ui.closeAllModals(); JD.ui.closeSheet(); }
       return;
