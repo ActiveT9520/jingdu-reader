@@ -289,6 +289,13 @@
     <div class="set-group" id="groupPage">
       <div class="set-label">页面缩放 <b id="zoomVal">100</b>%</div>
       <input type="range" id="zoom" min="60" max="300" step="5" class="range">
+      <div class="set-label">画面清晰度</div>
+      <div class="seg seg-sm" id="qualitySeg">
+        <button data-q="1">流畅</button>
+        <button data-q="2">高清</button>
+        <button data-q="3">极致</button>
+      </div>
+      <p class="hint" id="qualityHint">高清按屏幕真实像素渲染，与原文件同样锐利；极致适合放大看扫描图，占用内存更多。</p>
       <label class="switch-row">
         <span>夜间反转页面<small>深色背景下把白纸翻成深色，减少刺眼</small></span>
         <input type="checkbox" id="invertPage" class="switch">

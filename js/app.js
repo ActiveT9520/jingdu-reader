@@ -203,6 +203,15 @@
     $('#zoomVal').textContent = s.zoom;
     $('#invertPage').checked = !!s.invertPage;
     $('#showPill').checked = !!s.showPill;
+    const q = String(s.quality || 2);
+    document.querySelectorAll('#qualitySeg button').forEach(b => b.classList.toggle('on', b.dataset.q === q));
+    if ($('#qualityHint')) {
+      $('#qualityHint').textContent = q === '1'
+        ? '流畅最省内存，滚动最顺；高倍放大时会略软。'
+        : q === '3'
+          ? '极致按 1.5 倍于屏幕的像素渲染，放大看扫描图也锐利，占用内存更多。'
+          : '高清按屏幕真实像素渲染，与原文件同样锐利。';
+    }
 
     document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === s.mode));
     document.querySelectorAll('#fontSeg button').forEach(b => b.classList.toggle('on', b.dataset.font === s.fontFamily));
@@ -233,6 +242,13 @@
     });
     $('#invertPage').addEventListener('change', e => {
       JD.settings.set({ invertPage: e.target.checked });
+      JD.reader.applySettings();
+    });
+    $('#qualitySeg').addEventListener('click', e => {
+      const b = e.target.closest('button[data-q]');
+      if (!b) return;
+      JD.settings.set({ quality: +b.dataset.q });
+      syncSettingsUI();
       JD.reader.applySettings();
     });
     $('#showPill').addEventListener('change', e => {

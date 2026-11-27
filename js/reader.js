@@ -13,6 +13,28 @@
 
   const BOX_COLOR = '#dc2626';
 
+  /* ---------- 渲染分辨率 ----------
+     画质只由 canvas 的像素密度决定，PDF 原始文件从不重编码（存的是原 blob）。
+     以前统一压到 2x，iPhone 屏幕是 3x，等于把画布拉伸放大，文字和扫描图都会发虚。
+     现在默认按设备的真实像素比渲染，并按设备内存给一个面积上限，防止 iOS 白屏。 */
+  const isMobile = /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent);
+
+  function qualityRatio() {
+    const dpr = window.devicePixelRatio || 1;
+    const q = +JD.settings.get('quality') || 2;
+    if (q === 1) return Math.min(dpr, 1.5);              // 流畅：省内存，滚动最顺
+    if (q === 3) return Math.min(Math.max(dpr * 1.5, 3), 4.5); // 极致：放大看扫描图
+    return Math.min(Math.max(dpr, 2), 3);                // 高清（默认）：本机真实像素
+  }
+
+  /* iOS Safari 单个 canvas 面积上限约 1670 万像素，超过会变成空白；
+     同时限制最长边，避免老设备 4096 溢出。 */
+  function pixelCap() {
+    return isMobile
+      ? { area: 12e6, side: 8192 }
+      : { area: 40e6, side: 8192 };
+  }
+
   class Reader {
     constructor() {
       this.el = {
@@ -58,6 +80,7 @@
       this._scrollLock = false;
       this._lockTimer = null;
       this._onScrollEnd = null;
+      this._pxRatio = 0;
 
       this.onScroll = this.onScroll.bind(this);
       this.el.scroll.addEventListener('scroll', this.onScroll, { passive: true });
@@ -338,6 +361,19 @@
       return this.el.pages.children[n - 1] || null;
     }
 
+    /* 当前清晰度对应的像素比；改变时要作废已渲染的页，按新密度重画 */
+    pixelRatio() {
+      try { return qualityRatio(); } catch (e) { return 2; }
+    }
+
+    rerenderAll() {
+      const list = [];
+      this.rendered.forEach((v, n) => list.push(n));
+      list.forEach(n => this.unrender(n));
+      this.pending = [];
+      this.update();
+    }
+
     async renderOne(n) {
       const holder = this.pageEl(n);
       if (!holder || holder.dataset.done === '1') return;
@@ -346,19 +382,33 @@
       const page = await this.pdf.getPage(n);
       if (this.destroyed || this.el.pages.hidden) { page.cleanup(); return; }
       const cssW = Math.round(s.w * this.scale);
-      const scale = cssW / s.w;
-      const vp = page.getViewport({ scale });
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cssScale = cssW / s.w;
+      const cssVp = page.getViewport({ scale: cssScale });
+
+      /* 画布按设备像素比放大渲染，CSS 尺寸仍由 .page 决定，
+         所以看起来的「纸张大小」不变，只是像素更密、更锐。 */
+      const ratio = this.pixelRatio();
+      let renderScale = cssScale * ratio;
+      let vp = page.getViewport({ scale: renderScale });
+      const cap = pixelCap();
+      let shrink = 1;
+      if (vp.width * vp.height > cap.area) shrink = Math.sqrt(cap.area / (vp.width * vp.height));
+      const longSide = Math.max(vp.width, vp.height);
+      if (longSide * shrink > cap.side) shrink = Math.min(shrink, cap.side / longSide);
+      if (shrink < 1) {
+        renderScale *= shrink;
+        vp = page.getViewport({ scale: renderScale });
+      }
+
       const canvas = document.createElement('canvas');
-      canvas.width = Math.round(vp.width * dpr);
-      canvas.height = Math.round(vp.height * dpr);
+      canvas.width = Math.max(1, Math.floor(vp.width));
+      canvas.height = Math.max(1, Math.floor(vp.height));
       const ctx = canvas.getContext('2d', { alpha: false });
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       await page.render({
         canvasContext: ctx,
         viewport: vp,
-        transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null,
       }).promise;
       if (this.destroyed) { page.cleanup(); return; }
 
@@ -366,7 +416,8 @@
       holder.appendChild(canvas);
       let layer = null;
       try {
-        layer = await this.buildTextLayer(page, vp);
+        // 文字层必须按 CSS 尺寸定位，和画布像素密度无关
+        layer = await this.buildTextLayer(page, cssVp);
       } catch (e) { /* 无文本层也能读 */ }
       if (layer) holder.appendChild(layer);
       this.paintHighlights(holder, n);
@@ -945,6 +996,19 @@
       const invert = !!s.invertPage;
       Array.from(this.el.pages.children).forEach(el => el.classList.toggle('invert', invert));
       if (opts.relayout && this.numPages && this.mode === 'page') this.relayout(true);
+
+      // 清晰度变了：已渲染的页按旧的像素密度画在 canvas 上，必须重画才看得出差别
+      if (this.numPages && this.mode === 'page') {
+        const pr = this.pixelRatio();
+        if (this._pxRatio && Math.abs(pr - this._pxRatio) > 0.01 && !opts.relayout) {
+          this._pxRatio = pr;
+          this.rerenderAll();
+        } else {
+          this._pxRatio = pr;
+        }
+      } else {
+        this._pxRatio = this.pixelRatio();
+      }
 
       // 文字模式下改字号/行距/字体后段落高度会变，需要重测页面位置，否则进度与跳页会偏
       if (this.mode === 'text' && this.reflowBuilt && this.numPages) {

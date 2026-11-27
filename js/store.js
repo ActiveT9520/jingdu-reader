@@ -51,6 +51,7 @@
     fontFamily: 'serif',
     zoom: 100,
     pageMax: 860,
+    quality: 2,          // 画面清晰度：1 流畅 / 2 高清（按设备真实像素）/ 3 极致
     invertPage: false,
     showPill: true,
     boxColor: '#dc2626',  // 画框默认颜色（记住上次用的）
