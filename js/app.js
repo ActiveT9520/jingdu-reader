@@ -41,10 +41,19 @@
   let openingId = null;   // 正在打开的书籍，避免 hashchange 重复加载
   let lastTab = 'home';   // 从哪个分页进的阅读器，返回时回到那里
 
+  /* 界面主题色：书架是 iOS 分组灰，阅读器打开时由 reader 改成纸张色 */
+  function syncChromeTheme() {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (!meta) return;
+    const dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    meta.setAttribute('content', dark ? '#000000' : '#f2f2f7');
+  }
+
   /* ================= 分页切换 ================= */
   function applyTab(tab) {
     if (tab !== 'home' && tab !== 'shelf' && tab !== 'notes') tab = 'home';
     lastTab = tab;
+    syncChromeTheme();
     tabHome.hidden = tab !== 'home';
     tabShelf.hidden = tab !== 'shelf';
     tabNotes.hidden = tab !== 'notes';
@@ -117,6 +126,7 @@
       JD.ui.closeSheet();
       JD.ui.closeAllModals();
       window.scrollTo(0, 0);
+      syncChromeTheme();
       JD.shelf.refresh();
       JD.shelf.updateStorage();
     }
