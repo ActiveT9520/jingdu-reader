@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f2ea">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="静读">
+<title>静读 · 本地 PDF 书房</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<!-- ============ 主视图：首页 / 书架 / 笔记 ============ -->
+<section class="view view-shelf" id="viewShelf">
+  <header class="shelf-head">
+    <div class="brand">
+      <div class="brand-mark">静</div>
+      <div class="brand-text">
+        <h1>静读</h1>
+        <p id="brandSub">本地 PDF 书房 · 书不会离开这台设备</p>
+      </div>
+    </div>
+    <div class="brand-actions">
+      <button class="btn btn-primary" data-add>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        添加 PDF
+      </button>
+    </div>
+  </header>
+
+  <!-- ---------- 首页：最近阅读 ---------- -->
+  <div class="tabpage" id="tabHome">
+    <div class="hero" id="hero" hidden>
+      <div class="hero-cover" id="heroCover"></div>
+      <div class="hero-main">
+        <div class="hero-kicker" id="heroKicker">继续阅读</div>
+        <h2 class="hero-title" id="heroTitle"></h2>
+        <div class="hero-meta" id="heroMeta"></div>
+        <div class="hero-bar"><i id="heroBar"></i></div>
+        <button class="btn btn-primary btn-sm hero-btn" id="heroBtn">继续阅读</button>
+      </div>
+      <div class="hero-ghost" id="heroGhost" aria-hidden="true"></div>
+    </div>
+
+    <div class="sec-head" id="recentHead">
+      <h2>最近阅读 <span class="sec-count" id="recentCount"></span></h2>
+      <button class="link-btn" data-goto="shelf">全部书架 ›</button>
+    </div>
+    <div class="grid" id="homeGrid"></div>
+
+    <div class="empty" id="homeEmpty">
+      <div class="empty-art">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <rect x="18" y="26" width="34" height="68" rx="4"/>
+          <rect x="56" y="18" width="34" height="76" rx="4"/>
+          <path d="M62 30h22M62 40h22M24 38h22M24 48h22"/>
+        </svg>
+      </div>
+      <h2>还没有开始读的书</h2>
+      <p>点右上角「添加 PDF」，或把 PDF 文件直接拖进这个页面。<br>读过的书会按最近阅读的顺序排在这里。</p>
+      <button class="btn btn-primary" data-add>选择 PDF 文件</button>
+    </div>
+  </div>
+
+  <!-- ---------- 书架：分类书架 + 全部书籍 ---------- -->
+  <div class="tabpage" id="tabShelf" hidden>
+    <div class="sec-head">
+      <h2>我的书架 <span class="sec-count" id="shelfTotal"></span></h2>
+      <button class="chip-btn" id="btnNewShelf">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        新建书架
+      </button>
+    </div>
+
+    <div class="shelf-tools">
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input id="searchInput" type="search" placeholder="搜索全部书架里的书名" autocomplete="off">
+      </label>
+      <div class="seg seg-sm" id="sortSeg" role="tablist" aria-label="排序">
+        <button data-sort="recent" class="on" role="tab">最近阅读</button>
+        <button data-sort="added" role="tab">入库时间</button>
+        <button data-sort="title" role="tab">书名</button>
+      </div>
+    </div>
+
+    <div class="shelf-body" id="shelfBody">
+      <div class="shelf-groups" id="shelfGroups"></div>
+      <div class="empty" id="empty">
+        <div class="empty-art">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <rect x="18" y="26" width="34" height="68" rx="4"/>
+            <rect x="56" y="18" width="34" height="76" rx="4"/>
+            <path d="M62 30h22M62 40h22M24 38h22M24 48h22"/>
+          </svg>
+        </div>
+        <h2>书架还是空的</h2>
+        <p>点右上角「添加 PDF」，或把 PDF 文件直接拖进这个页面。<br>书籍只保存在你自己的浏览器里，不上传任何服务器。</p>
+        <button class="btn btn-primary" data-add>选择 PDF 文件</button>
+      </div>
+    </div>
+
+    <footer class="shelf-foot">
+      <span id="storageInfo">正在统计本地存储…</span>
+      <span class="dot">·</span>
+      <span>支持手机、平板、电脑浏览器</span>
+    </footer>
+  </div>
+
+  <!-- ---------- 笔记：全部摘录 ---------- -->
+  <div class="tabpage" id="tabNotes" hidden>
+    <div class="sec-head">
+      <h2>全部笔记 <span class="sec-count" id="allNoteCount"></span></h2>
+      <button class="link-btn" id="btnExportAll">导出全部</button>
+    </div>
+    <div class="notes-all" id="notesAll"></div>
+  </div>
+
+  <div class="dropzone" id="dropzone"><div>松手即加入书架</div></div>
+</section>
+
+<!-- ============ 底部导航 ============ -->
+<nav class="tabbar" id="tabbar" aria-label="主导航">
+  <button data-tab="home" class="on" aria-selected="true">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.2 12 4.2l8 7"/><path d="M6.4 10.4V20h11.2v-9.6"/></svg>
+    <span>首页</span>
+  </button>
+  <button data-tab="shelf" aria-selected="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.5" width="6" height="14" rx="1.2"/><rect x="14" y="4.5" width="6" height="14" rx="1.2"/><path d="M3.5 20.5h17"/></svg>
+    <span>书架</span>
+  </button>
+  <button data-tab="notes" aria-selected="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h9l4 4v11H5z"/><path d="M8 11h7M8 14.5h4.5"/></svg>
+    <span>笔记</span>
+    <i class="tab-badge" id="tabNoteBadge" hidden>0</i>
+  </button>
+</nav>
+
+<!-- ============ 阅读器 ============ -->
+<section class="view view-reader" id="viewReader" data-paper="cream" hidden>
+  <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+
+  <header class="reader-bar" id="readerBar">
+    <button class="icon-btn" data-act="back" aria-label="返回书架">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>
+    </button>
+    <div class="reader-titles">
+      <div class="reader-title" id="readerTitle">书名</div>
+      <div class="reader-sub" id="readerSub">第 1 / 1 页</div>
+    </div>
+    <div class="reader-actions">
+      <button class="icon-btn" data-act="mode" id="btnMode" title="切换原版 / 文字模式">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"/></svg>
+      </button>
+      <button class="icon-btn has-badge" data-act="notes" title="笔记">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/><path d="M8 10h8M8 14h5"/></svg>
+        <i class="badge" id="noteBadge" hidden>0</i>
+      </button>
+      <button class="icon-btn text-btn" data-act="settings" title="阅读设置">Aa</button>
+    </div>
+  </header>
+
+  <main class="reader-scroll" id="readerScroll">
+    <div class="pages" id="pages" hidden></div>
+    <article class="reflow" id="reflow" hidden></article>
+    <div class="reader-status" id="readerStatus"><span class="spinner"></span><span id="statusText">正在打开…</span></div>
+  </main>
+
+  <div class="progress-pill" id="progressPill"><b id="pillPct">0%</b><span id="pillPage">1 / 1</span></div>
+
+  <div class="pager" id="pager">
+    <button data-act="prev" aria-label="上一页">‹</button>
+    <label class="pager-input"><input id="pageInput" type="text" inputmode="numeric" value="1"><span id="pageTotal">/ 1</span></label>
+    <button data-act="next" aria-label="下一页">›</button>
+  </div>
+</section>
+
+<!-- ============ 选中文字后的浮标 ============ -->
+<div class="sel-pop" id="selPop" hidden>
+  <button id="selHlBtn" title="高亮选中的文字">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4.5L19 9.5l-4.5-4.5L4 15.5z"/><path d="M14.5 5l4.5 4.5"/></svg>
+    高亮
+  </button>
+  <button id="selCopyBtn" title="复制选中的文字">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5.5 15V6.5a2 2 0 0 1 2-2H15"/></svg>
+    复制
+  </button>
+  <button id="selNoteBtn" title="把选中的文字记成笔记">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1 10-10-3-3L5 16z"/></svg>
+    记一条
+  </button>
+</div>
+
+<!-- ============ 遮罩 ============ -->
+<div class="overlay" id="overlay" hidden></div>
+
+<!-- ============ 笔记抽屉 ============ -->
+<aside class="sheet sheet-notes" id="notesSheet" hidden aria-label="笔记">
+  <div class="sheet-head">
+    <h2>笔记 <span class="count" id="noteCount">0</span></h2>
+    <div class="sheet-head-actions">
+      <button class="btn btn-ghost btn-sm" id="btnExportNotes">导出</button>
+      <button class="icon-btn" data-close aria-label="关闭">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="sheet-body" id="notesList"></div>
+  <div class="sheet-foot">
+    <button class="btn btn-line" id="btnAddNoteHere">在当前页新增笔记</button>
+  </div>
+</aside>
+
+<!-- ============ 设置抽屉 ============ -->
+<aside class="sheet sheet-settings" id="settingsSheet" hidden aria-label="阅读设置">
+  <div class="sheet-head">
+    <h2>阅读设置</h2>
+    <button class="icon-btn" data-close aria-label="关闭">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="sheet-body">
+    <div class="set-group">
+      <div class="set-label">背景颜色</div>
+      <div class="papers" id="papers"></div>
+    </div>
+
+    <div class="set-group">
+      <div class="set-label">阅读模式</div>
+      <div class="seg" id="modeSeg">
+        <button data-mode="page">原版版面</button>
+        <button data-mode="text">文字重排</button>
+      </div>
+      <p class="hint" id="modeHint">原版版面按 PDF 原样显示，适合图文混排与扫描件；文字重排会重新排版，可自由调整字号与行距。</p>
+    </div>
+
+    <div class="set-group" id="groupText">
+      <div class="set-label">字号 <b id="fontSizeVal">19</b> px</div>
+      <input type="range" id="fontSize" min="14" max="34" step="1" class="range">
+      <div class="set-label">行距 <b id="lineHeightVal">1.9</b></div>
+      <input type="range" id="lineHeight" min="14" max="30" step="1" class="range">
+      <div class="set-label">字体</div>
+      <div class="seg seg-sm" id="fontSeg">
+        <button data-font="serif">衬线</button>
+        <button data-font="sans">无衬线</button>
+      </div>
+    </div>
+
+    <div class="set-group" id="groupPage">
+      <div class="set-label">页面缩放 <b id="zoomVal">100</b>%</div>
+      <input type="range" id="zoom" min="60" max="300" step="5" class="range">
+      <label class="switch-row">
+        <span>夜间反转页面<small>深色背景下把白纸翻成深色，减少刺眼</small></span>
+        <input type="checkbox" id="invertPage" class="switch">
+      </label>
+    </div>
+
+    <div class="set-group">
+      <label class="switch-row">
+        <span>显示进度提示条<small>顶部进度线与底部页码气泡</small></span>
+        <input type="checkbox" id="showPill" class="switch">
+      </label>
+    </div>
+
+    <div class="set-group">
+      <button class="btn btn-line btn-block" id="btnResetSettings">恢复默认设置</button>
+    </div>
+  </div>
+</aside>
+
+<!-- ============ 新增笔记 ============ -->
+<div class="modal" id="composer" hidden>
+  <div class="modal-card">
+    <h3>新增笔记</h3>
+    <div class="quote-box" id="composerQuote"></div>
+    <textarea id="composerText" rows="5" placeholder="写下你的想法、疑问或联想…"></textarea>
+    <div class="modal-foot">
+      <span class="modal-page" id="composerPage"></span>
+      <div class="modal-btns">
+        <button class="btn btn-ghost" data-close>取消</button>
+        <button class="btn btn-primary" id="composerSave">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 通用对话框 ============ -->
+<div class="modal" id="dialog" hidden>
+  <div class="modal-card modal-sm">
+    <h3 id="dialogTitle">提示</h3>
+    <p class="dialog-msg" id="dialogMsg"></p>
+    <input class="dialog-input" id="dialogInput" hidden type="text">
+    <div class="modal-foot">
+      <span></span>
+      <div class="modal-btns">
+        <button class="btn btn-ghost" id="dialogCancel">取消</button>
+        <button class="btn btn-primary" id="dialogOk">确定</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+<input type="file" id="fileInput" accept="application/pdf,.pdf" multiple hidden>
+
+<script src="vendor/pdf.min.js"></script>
+<script src="js/db.js"></script>
+<script src="js/store.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/shelf.js"></script>
+<script src="js/notes-page.js"></script>
+<script src="js/reader.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

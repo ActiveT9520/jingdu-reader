@@ -1,0 +1,17 @@
+# 电子书本体不入库（体积大，且属于个人资料）
+*.pdf
+*.epub
+*.mobi
+*.azw3
+
+# 测试临时文件
+__test-*
+test-output/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+node_modules/
