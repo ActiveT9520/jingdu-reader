@@ -142,7 +142,7 @@
 
   function markdown() {
     const stamp = new Date().toLocaleString('zh-CN');
-    const lines = ['# 静读 · 全部读书笔记', '', `> 导出时间：${stamp}`, ''];
+    const lines = ['# 积极书房 · 全部读书笔记', '', `> 导出时间：${stamp}`, ''];
     groups().forEach(g => {
       const title = g.book ? g.book.title : '已删除的书';
       lines.push(`## ${title}`, '');
@@ -162,7 +162,7 @@
     const blob = new Blob([markdown()], { type: 'text/markdown;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `静读-全部笔记-${new Date().toISOString().slice(0, 10)}.md`;
+    a.download = `积极书房-全部笔记-${new Date().toISOString().slice(0, 10)}.md`;
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);

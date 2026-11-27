@@ -1,5 +1,5 @@
 /* ===========================================================
-   静读 · 本地 PDF 书房
+   积极书房 · 本地 PDF 书房
    =========================================================== */
 :root{
   --ink:#241f19;
@@ -88,13 +88,23 @@ svg{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.9;stroke-l
 .brand{display:flex;align-items:center;gap:13px;min-width:0;}
 .brand-mark{
   width:46px;height:46px;border-radius:13px;flex:none;
-  background:linear-gradient(150deg,#a8512f,#7d3a24);
-  color:#fff;font-family:var(--serif);font-size:23px;
-  display:grid;place-items:center;box-shadow:0 4px 14px rgba(140,66,40,.28);
+  background:var(--card);border:1px solid var(--line);
+  display:grid;place-items:center;
+  box-shadow:0 3px 12px rgba(120,96,66,.10);
 }
+.brand-mark img{width:33px;height:auto;display:block;}
+.brand-text{min-width:0;}
 .brand-text h1{font-family:var(--serif);font-size:23px;margin:0;letter-spacing:.06em;font-weight:600;}
-.brand-text p{margin:2px 0 0;font-size:12.5px;color:var(--ink-3);letter-spacing:.01em;}
-.brand-actions{display:flex;gap:10px;}
+.brand-text .brand-sub{
+  margin:3px 0 0;font-family:var(--serif);
+  font-size:13px;line-height:1.5;color:var(--ink-3);letter-spacing:.01em;
+  max-width:52ch;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+.brand-text .brand-sub .q-a{opacity:.72;margin-left:.15em;}
+.brand-text .brand-sub.is-fresh{animation:subIn .34s cubic-bezier(.2,.9,.3,1);}
+@keyframes subIn{from{opacity:0;transform:translateY(4px);}}
+.brand-actions{display:flex;gap:10px;margin-left:auto;}
 
 .shelf-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
 .search{
@@ -964,9 +974,10 @@ body.box-dragging{
 @media(max-width:640px){
   .view-shelf{padding:calc(18px + var(--safe-t)) 15px calc(86px + var(--safe-b));gap:16px;}
   .hl-mark{width:21px;height:21px;margin:-10.5px 0 0 -10.5px;}
-  .brand-mark{width:40px;height:40px;font-size:20px;border-radius:11px;}
+  .brand-mark{width:40px;height:40px;border-radius:11px;}
+  .brand-mark img{width:27px;}
   .brand-text h1{font-size:20px;}
-  .brand-text p{font-size:11px;}
+  .brand-text .brand-sub{font-size:11.5px;line-height:1.45;}
   .brand-actions .btn{height:38px;padding:0 14px;font-size:13.5px;}
   .grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:14px 12px;}
   .book-cover{border-radius:8px;}

@@ -6,11 +6,13 @@
 <meta name="theme-color" content="#f6f2ea">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="静读">
-<title>静读 · 本地 PDF 书房</title>
+<meta name="apple-mobile-web-app-title" content="积极书房">
+<title>积极书房</title>
+<meta name="description" content="积极书房：本地 PDF 书房，书架、笔记、画框，书不会离开这台设备。">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" href="icon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="css/app.css">
 <!-- 阅读引擎走国内 CDN，提前把连接建好，少一个来回 -->
 <link rel="preconnect" href="https://registry.npmmirror.com">
@@ -23,10 +25,10 @@
 <section class="view view-shelf" id="viewShelf">
   <header class="shelf-head">
     <div class="brand">
-      <div class="brand-mark">静</div>
+      <div class="brand-mark"><img src="assets/mark.svg" alt="积极书房" width="33" height="34"></div>
       <div class="brand-text">
-        <h1>静读</h1>
-        <p id="brandSub">本地 PDF 书房 · 书不会离开这台设备</p>
+        <h1>积极书房</h1>
+        <p class="brand-sub" id="brandSub">读书破万卷，下笔如有神。<span class="q-a">——杜甫</span></p>
       </div>
     </div>
     <div class="brand-actions">
@@ -341,6 +343,7 @@
 <div class="toasts" id="toasts"></div>
 <input type="file" id="fileInput" accept="application/pdf,.pdf" multiple hidden>
 
+<script src="js/quotes.js"></script>
 <script src="js/pdf-loader.js"></script>
 <script src="js/db.js"></script>
 <script src="js/store.js"></script>

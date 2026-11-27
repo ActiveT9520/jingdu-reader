@@ -53,6 +53,7 @@
     pageMax: 860,
     invertPage: false,
     showPill: true,
+    boxColor: '#dc2626',  // 画框默认颜色（记住上次用的）
     sort: 'recent',
     uncatCollapsed: false,   // 书架页「未分类」分组的折叠状态
   };

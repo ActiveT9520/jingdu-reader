@@ -23,6 +23,18 @@
   const tabHome = $('#tabHome');
   const tabShelf = $('#tabShelf');
   const tabNotes = $('#tabNotes');
+  const brandSub = $('#brandSub');
+
+  /* 副标题：每次回到首页都换一句读书格言 */
+  function refreshBrandSub() {
+    if (!brandSub || !JD.quotes) return;
+    const q = JD.quotes.pick();
+    brandSub.innerHTML = esc(q.text) + `<span class="q-a">——${esc(q.author)}</span>`;
+    brandSub.classList.remove('is-fresh');
+    void brandSub.offsetWidth;          // 强制回流，动画才能重播
+    brandSub.classList.add('is-fresh');
+    brandSub.title = `${q.text} —— ${q.author}`;
+  }
 
   let currentBook = null;
   let pendingSel = null;
@@ -42,7 +54,7 @@
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
     window.scrollTo(0, 0);
-    if (tab === 'home') JD.shelf.renderHome();
+    if (tab === 'home') { refreshBrandSub(); JD.shelf.renderHome(); }
     else if (tab === 'shelf') { JD.shelf.render(); JD.shelf.updateStorage(); }
     else JD.notesPage.render();
   }

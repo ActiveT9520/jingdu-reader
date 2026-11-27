@@ -1,5 +1,5 @@
-/* 静读 Service Worker：让第二次打开走本地缓存，跨境线路慢也不怕 */
-const VERSION = 'v8';
+/* 积极书房 Service Worker：让第二次打开走本地缓存，跨境线路慢也不怕 */
+const VERSION = 'v9';
 const SHELL = 'jingdu-shell-' + VERSION;
 const RUNTIME = 'jingdu-rt-' + VERSION;
 
@@ -11,6 +11,7 @@ const SHELL_FILES = [
   './',
   './index.html',
   './css/app.css',
+  './js/quotes.js',
   './js/pdf-loader.js',
   './js/db.js',
   './js/store.js',
@@ -20,6 +21,8 @@ const SHELL_FILES = [
   './js/reader.js',
   './js/app.js',
   './icon.svg',
+  './assets/mark.svg',
+  './assets/logo.svg',
   './manifest.json',
 ];
 
