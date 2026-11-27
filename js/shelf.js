@@ -40,8 +40,8 @@
     try {
       const page = await pdf.getPage(1);
       const vp1 = page.getViewport({ scale: 1 });
-      const targetW = 420;
-      const scale = Math.min(3, Math.max(1, targetW / vp1.width));
+      const targetW = 620;
+      const scale = Math.min(4, Math.max(1, targetW / vp1.width));
       const vp = page.getViewport({ scale });
       const canvas = document.createElement('canvas');
       canvas.width = Math.round(vp.width);
@@ -50,7 +50,8 @@
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       await page.render({ canvasContext: ctx, viewport: vp }).promise;
-      cover = canvas.toDataURL('image/jpeg', 0.76);
+      // 封面按 620px 宽、0.86 质量存，高清屏（3x）下书架缩略图也不糊
+      cover = canvas.toDataURL('image/jpeg', 0.86);
       page.cleanup();
     } catch (e) {
       console.warn('封面生成失败', e);
