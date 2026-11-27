@@ -659,11 +659,21 @@ body.reading .progress-pill{opacity:0;}
 }
 .hl-tip button:active{background:rgba(255,255,255,.28);}
 @media(max-width:420px){
-  .hl-tip{font-size:11.5px;max-width:calc(100vw - 16px);padding-left:11px;}
+  .hl-tip{
+    font-size:11.5px;max-width:calc(100vw - 16px);padding-left:11px;
+    white-space:normal;line-height:1.35;
+    border-radius:12px;
+  }
+  .hl-tip span{display:block;}
 }
 
 /* 画框模式：纸面上是十字光标，且不参与选字 */
+body.boxing{
+  -webkit-touch-callout:none;      /* 长按不出系统菜单 */
+  -webkit-user-select:none;user-select:none;
+}
 body.boxing .reader-scroll{touch-action:pan-y;}   /* 画框时禁掉双击缩放，滚动照旧 */
+body.boxing #pages{touch-action:pan-y;}
 body.boxing .textLayer,
 body.boxing .reflow{user-select:none;-webkit-user-select:none;}
 body.boxing .textLayer span,
@@ -686,12 +696,17 @@ body.boxing #pages > .page{cursor:crosshair;}
 }
 .box-handle{
   position:fixed;z-index:136;
-  width:24px;height:24px;margin:-12px 0 0 -12px;
+  width:26px;height:26px;margin:-13px 0 0 -13px;
   border-radius:50%;
   background:#dc2626;border:2.5px solid #fff;
   box-shadow:0 2px 9px rgba(0,0,0,.35);
   touch-action:none;cursor:grab;
+  -webkit-tap-highlight-color:transparent;
   animation:pop .12s ease;
+}
+/* 手指不好点 26px 的小圆点：把可点范围撑到 50px，外观不变 */
+.box-handle::after{
+  content:"";position:absolute;inset:-12px;border-radius:50%;
 }
 .box-handle:active{cursor:grabbing;transform:scale(1.1);}
 .box-handle[hidden]{display:none;}
@@ -770,6 +785,15 @@ body.boxing #pages > .page{cursor:crosshair;}
 
 body.box-dragging{
   user-select:none;-webkit-user-select:none;cursor:grabbing;
+}
+
+/* 手机上把颜色点、保存条做得更好按 */
+@media(max-width:640px){
+  .box-colors{gap:7px;padding:0 2px;}
+  .box-colors button{width:23px;height:23px;}
+  .box-bar{gap:6px;padding:6px;}
+  .box-bar > button{padding:10px 12px;font-size:13px;}
+  .box-bar .box-cancel{padding:10px 9px;}
 }
 
 

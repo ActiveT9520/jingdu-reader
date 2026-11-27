@@ -534,13 +534,32 @@
     }
   }
 
+  /* 顶栏、翻页条、保存条这些「界面」上的点按不算画框 */
+  const UI_SEL = '.reader-bar,.pager,.progress-pill,.box-bar,.box-note-panel,.hl-tip,.box-handle,.sheet,.modal-card,.toast,.sel-pop';
+  function isUiHit(t) {
+    return !!(t && t.closest && t.closest(UI_SEL));
+  }
+
+  /* 点在哪一页：先找正落在纸面上的；点在页边、页缝里也有 56px 容差 */
   function pageAtPoint(x, y) {
     const els = document.querySelectorAll('#pages > .page');
+    if (!els.length) return null;
     for (const el of els) {
       const b = el.getBoundingClientRect();
-      if (x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) return el;
+      if (b.width && b.height && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) return el;
     }
-    return null;
+    let best = null;
+    let bestD = Infinity;
+    for (const el of els) {
+      const b = el.getBoundingClientRect();
+      if (!b.width || !b.height) continue;
+      if (b.bottom < -320 || b.top > innerHeight + 320) continue;
+      const dx = Math.max(b.left - x, 0, x - b.right);
+      const dy = Math.max(b.top - y, 0, y - b.bottom);
+      const d = Math.hypot(dx, dy);
+      if (d <= 56 && d < bestD) { bestD = d; best = el; }
+    }
+    return best;
   }
 
   /* 把手里的比例坐标换成屏幕像素：滚动、缩放、换纸色都能跟着走 */
@@ -686,51 +705,109 @@
     setBoxMode(false);
   }
 
-  /* 落点：点一下（不是滚动、不是拖页）才定框 */
+  /* ---------- 落点：轻点一下建框（三条通道互为备份） ---------- */
+  let missAt = 0;
+
+  function tapToBox(x, y) {
+    if (!boxMode || boxSel) return false;
+    if (!isFinite(x) || !isFinite(y) || (!x && !y)) return false;
+    if (!pageAtPoint(x, y)) {
+      // 有反馈总比「点了没动静」好排查
+      if (Date.now() - missAt > 1400) {
+        missAt = Date.now();
+        JD.ui.toast('点在纸面范围内就能画框', 'ok', 1800);
+      }
+      return false;
+    }
+    if (!createBoxAt(x, y)) return false;
+    try { if (navigator.vibrate) navigator.vibrate(12); } catch (err) { /* ignore */ }
+    return true;
+  }
+
+  // ① click：手机浏览器最靠得住的「轻点」信号，拖动和滚动都不会触发
+  viewReader.addEventListener('click', e => {
+    if (!boxMode || boxSel) return;
+    if (isUiHit(e.target)) return;
+    tapToBox(e.clientX, e.clientY);
+  }, true);
+
+  // ② 指针事件：桌面与手写笔用，按下与抬起几乎没位移才算轻点
   viewReader.addEventListener('pointerdown', e => {
     if (!boxMode || boxSel) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (e.target.closest && e.target.closest('.hl-mark')) return;
-    if (!pageAtPoint(e.clientX, e.clientY)) return;
+    if (isUiHit(e.target)) return;
     boxTap = { x: e.clientX, y: e.clientY, moved: false };
   }, true);
 
   viewReader.addEventListener('pointermove', e => {
     if (!boxTap || boxSel) return;
-    if (Math.hypot(e.clientX - boxTap.x, e.clientY - boxTap.y) > 12) boxTap.moved = true;
+    if (Math.hypot(e.clientX - boxTap.x, e.clientY - boxTap.y) > 14) boxTap.moved = true;
   }, { passive: true, capture: true });
 
   viewReader.addEventListener('pointerup', e => {
     const t = boxTap;
     boxTap = null;
     if (!boxMode || boxSel || !t || t.moved) return;
-    if (Math.hypot(e.clientX - t.x, e.clientY - t.y) > 12) return;
-    if (!createBoxAt(t.x, t.y)) return;
-    e.preventDefault();
+    if (Math.hypot(e.clientX - t.x, e.clientY - t.y) > 14) return;
+    tapToBox(t.x, t.y);
   }, true);
 
+  // iOS 手指轻微漂移时系统只发 pointercancel、不发 pointerup，交给 ① 和 ③ 兜底
   viewReader.addEventListener('pointercancel', () => { boxTap = null; }, true);
 
-  /* 拖 A / B 两个红点 */
+  // ③ 原生 touch：个别内置浏览器不发 click，抬手 420ms 后还没建框就自己补一个
+  let touchTap = null;
+  viewReader.addEventListener('touchstart', e => {
+    if (!boxMode || boxSel) return;
+    if (isUiHit(e.target)) return;
+    const t = e.touches && e.touches[0];
+    if (!t) return;
+    touchTap = { x: t.clientX, y: t.clientY, moved: false };
+  }, { passive: true, capture: true });
+
+  viewReader.addEventListener('touchmove', e => {
+    if (!touchTap) return;
+    const t = e.touches && e.touches[0];
+    if (!t) return;
+    if (Math.hypot(t.clientX - touchTap.x, t.clientY - touchTap.y) > 14) touchTap.moved = true;
+  }, { passive: true, capture: true });
+
+  viewReader.addEventListener('touchend', () => {
+    const t = touchTap;
+    touchTap = null;
+    if (!t || t.moved || !boxMode) return;
+    setTimeout(() => {
+      if (boxMode && !boxSel) tapToBox(t.x, t.y);
+    }, 420);
+  }, true);
+
+  viewReader.addEventListener('touchcancel', () => { touchTap = null; }, true);
+
+  /* ---------- 拖 A / B 两个红点 ---------- */
   function beginBoxDrag(which, e) {
     if (!boxSel) return;
     boxDrag = which;
-    e.preventDefault();
+    if (e.cancelable) e.preventDefault();
     e.stopPropagation();
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     document.body.classList.add('box-dragging');
   }
 
-  function onBoxDrag(e) {
-    if (!boxDrag || !boxSel) return;
-    e.preventDefault();
+  function moveDragTo(x, y) {
+    if (!boxSel || !boxDrag) return;
     const pb = boxSel.pageEl.getBoundingClientRect();
     if (!pb.width || !pb.height) return;
     boxSel[boxDrag] = {
-      u: clamp01((e.clientX - pb.left) / pb.width),
-      v: clamp01((e.clientY - pb.top) / pb.height),
+      u: clamp01((x - pb.left) / pb.width),
+      v: clamp01((y - pb.top) / pb.height),
     };
     paintBox();
+  }
+
+  function onBoxDrag(e) {
+    if (!boxDrag || !boxSel) return;
+    if (e.cancelable) e.preventDefault();
+    moveDragTo(e.clientX, e.clientY);
   }
 
   function endBoxDrag() {
@@ -740,16 +817,36 @@
     paintBox();
   }
 
-  [boxA, boxB].forEach(h => {
-    h.addEventListener('pointerdown', e => beginBoxDrag(h === boxA ? 'a' : 'b', e));
+  [boxA, boxB].forEach((h, i) => {
+    const which = i === 0 ? 'a' : 'b';
+    h.addEventListener('pointerdown', e => beginBoxDrag(which, e));
     h.addEventListener('pointermove', onBoxDrag, { passive: false });
     h.addEventListener('pointerup', endBoxDrag);
     h.addEventListener('pointercancel', endBoxDrag);
+    // iOS 兜底：指针事件偶发丢失时，用原生 touch 继续拖
+    h.addEventListener('touchstart', e => {
+      beginBoxDrag(which, e);
+      const t = e.touches && e.touches[0];
+      if (t) moveDragTo(t.clientX, t.clientY);
+    }, { passive: false });
+    h.addEventListener('touchmove', e => {
+      if (!boxDrag) return;
+      const t = e.touches && e.touches[0];
+      if (!t) return;
+      if (e.cancelable) e.preventDefault();
+      moveDragTo(t.clientX, t.clientY);
+    }, { passive: false });
+    h.addEventListener('touchend', endBoxDrag);
+    h.addEventListener('touchcancel', endBoxDrag);
   });
 
-  /* 滚动 / 转屏时框跟着纸面走；页面被回收就收掉，避免存进错位置 */
+  /* 滚动 / 转屏 / 捏合缩放时，框跟着纸面走 */
   viewReader.addEventListener('scroll', () => { if (boxSel) paintBox(); }, true);
   window.addEventListener('resize', () => { if (boxSel) paintBox(); });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', () => { if (boxSel) paintBox(); });
+    window.visualViewport.addEventListener('scroll', () => { if (boxSel) paintBox(); });
+  }
 
   if (btnBox) {
     btnBox.addEventListener('click', e => {
