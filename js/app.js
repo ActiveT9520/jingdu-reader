@@ -28,6 +28,7 @@
   let pendingSel = null;
   let openingId = null;   // 正在打开的书籍，避免 hashchange 重复加载
   let lastTab = 'home';   // 从哪个分页进的阅读器，返回时回到那里
+  let hlGuardUntil = 0;   // 刚用双击/长按建好选区时，短暂忽略系统原生选区
 
   /* ================= 分页切换 ================= */
   function applyTab(tab) {
@@ -95,6 +96,7 @@
   function showShelf() {
     if (!viewReader.hidden) {
       hideSelPop();
+      setPickMode(false);
       JD.reader.destroy();
       viewReader.hidden = true;
       viewShelf.hidden = false;
@@ -491,6 +493,7 @@
 
   const handleSelection = JD.util.debounce(() => {
     if (viewReader.hidden) return;
+    if (Date.now() < hlGuardUntil) return;   // 自己刚建好的选区，别被系统选字覆盖
     const info = selectionInfo();
     if (!info) return;
     pendingSel = info;
@@ -595,21 +598,122 @@
   let hlTo = null;
   let hlDrag = null;
 
-  /* 屏幕坐标落在哪个字符上 */
-  function caretAt(x, y) {
-    if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) return null;
+  /* ===== 屏幕坐标 → 字符位置 =====
+     桌面 Chrome 用 caretRangeFromPoint 一次就能定位；iOS Safari 在 PDF 文字层上
+     经常返回的是元素节点（不是文字节点），或者干脆返回 null，所以这里必须有一套
+     不依赖原生 API 的兜底：拿元素几何位置 + Range 逐字测量，自己算出落点。 */
+
+  function nativeCaret(x, y) {
     try {
-      if (document.caretRangeFromPoint) return document.caretRangeFromPoint(x, y);
+      if (document.caretRangeFromPoint) {
+        const r = document.caretRangeFromPoint(x, y);
+        if (r && r.startContainer && r.startContainer.nodeType === 3 &&
+            r.startContainer.parentElement && viewReader.contains(r.startContainer.parentElement)) {
+          return { n: r.startContainer, o: Math.min(r.startOffset, r.startContainer.length) };
+        }
+      }
       if (document.caretPositionFromPoint) {
         const p = document.caretPositionFromPoint(x, y);
-        if (!p) return null;
-        const r = document.createRange();
-        r.setStart(p.offsetNode, p.offset);
-        r.collapse(true);
-        return r;
+        if (p && p.offsetNode && p.offsetNode.nodeType === 3 &&
+            p.offsetNode.parentElement && viewReader.contains(p.offsetNode.parentElement)) {
+          return { n: p.offsetNode, o: Math.min(p.offset, p.offsetNode.length) };
+        }
       }
-    } catch (e) { /* 老浏览器不支持就算了 */ }
+    } catch (e) { /* 忽略，走几何兜底 */ }
     return null;
+  }
+
+  /* 文本节点里离 (x,y) 最近的那个字的下标 */
+  function charAtInNode(tn, x, y) {
+    const len = tn.length;
+    if (!len) return 0;
+    const r = document.createRange();
+    let best = 0;
+    let bestScore = Infinity;
+    const test = i => {
+      r.setStart(tn, i);
+      r.setEnd(tn, i + 1);
+      const b = r.getBoundingClientRect();
+      if (!b.width && !b.height) return;      // 空白、换行没有盒子
+      const dy = y < b.top ? b.top - y : (y > b.bottom ? y - b.bottom : 0);
+      const dx = x < b.left ? b.left - x : (x > b.right ? x - b.right : 0);
+      const s = dy * 6 + dx;
+      if (s < bestScore) { bestScore = s; best = i; }
+    };
+    if (len <= 320) {
+      for (let i = 0; i < len; i++) test(i);
+    } else {
+      // 长段落先按整体宽度估算，再在附近细扫，避免逐字测量的开销
+      r.setStart(tn, 0);
+      r.setEnd(tn, len);
+      const all = r.getBoundingClientRect();
+      let est = all.width ? Math.round(((x - all.left) / all.width) * len) : 0;
+      est = Math.max(0, Math.min(len - 1, est));
+      const from = Math.max(0, est - 90);
+      const to = Math.min(len, est + 90);
+      for (let i = from; i < to; i++) test(i);
+      if (bestScore === Infinity) for (let i = 0; i < len; i += 3) test(i);
+    }
+    return best;
+  }
+
+  /* 几何兜底：先找离落点最近的文字行，再在这一行里找字 */
+  function geoCaret(x, y) {
+    const rows = [];
+    const reflow = document.getElementById('reflow');
+    if (reflow && !reflow.hidden) {
+      reflow.querySelectorAll('p').forEach(p => {
+        const pb = p.getBoundingClientRect();
+        if (pb.bottom < -40 || pb.top > window.innerHeight + 40) return;
+        p.childNodes.forEach(nd => {
+          if (nd.nodeType !== 3 || !nd.nodeValue || !nd.nodeValue.trim()) return;
+          rows.push({ node: nd });
+        });
+      });
+    } else {
+      document.querySelectorAll('#pages .page').forEach(pg => {
+        const pb = pg.getBoundingClientRect();
+        if (pb.bottom < -40 || pb.top > window.innerHeight + 40) return;
+        pg.querySelectorAll('.textLayer span').forEach(s => {
+          const b = s.getBoundingClientRect();
+          if (b.width < 1 || b.height < 1) return;
+          // 用 span 里最长的那段文字作为定位对象
+          let pick = null;
+          s.childNodes.forEach(nd => {
+            if (nd.nodeType === 3 && nd.nodeValue && nd.nodeValue.trim()) {
+              if (!pick || nd.nodeValue.length > pick.nodeValue.length) pick = nd;
+            }
+          });
+          if (pick) rows.push({ node: pick, top: b.top, bottom: b.bottom, left: b.left, right: b.right });
+        });
+      });
+    }
+    if (!rows.length) return null;
+
+    let best = null;
+    let bestScore = Infinity;
+    for (const row of rows) {
+      let b = row;
+      if (row.top == null) {
+        b = { top: 0, bottom: 0, left: 0, right: 0 };
+        const rb = row.node.parentElement && row.node.parentElement.getBoundingClientRect();
+        if (!rb) continue;
+        b = { top: rb.top, bottom: rb.bottom, left: rb.left, right: rb.right };
+      }
+      const dy = y < b.top ? b.top - y : (y > b.bottom ? y - b.bottom : 0);
+      const dx = x < b.left ? b.left - x : (x > b.right ? x - b.right : 0);
+      const s = dy * 6 + dx;
+      if (s < bestScore) { bestScore = s; best = row; }
+    }
+    if (!best) return null;
+    // 距离太远说明点到空白处了，不要瞎选
+    if (bestScore > 120) return null;
+    return { n: best.node, o: charAtInNode(best.node, x, y) };
+  }
+
+  function caretFromPoint(x, y) {
+    if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) return null;
+    return nativeCaret(x, y) || geoCaret(x, y);
   }
 
   /* a 在 b 前面返回负数 */
@@ -703,21 +807,21 @@
   }
 
   function startHlAt(x, y) {
-    if (!(document.caretRangeFromPoint || document.caretPositionFromPoint)) {
-      JD.ui.toast('这个浏览器不支持双击高亮，请长按选字后点「高亮」', 'err', 3200);
+    const caret = caretFromPoint(x, y);
+    if (!caret) {
+      JD.ui.toast('没定位到文字，点在正文的字上试试', 'err', 2400);
       return;
     }
-    const caret = caretAt(x, y);
-    if (!caret) return;
-    const el = nodeEl(caret.startContainer);
+    const el = nodeEl(caret.n);
     if (!el || !viewReader.contains(el)) return;
-    if (el.closest('#tabbar, .sel-pop, .hl-handle')) return;
+    if (el.closest('#tabbar, .sel-pop, .hl-handle, .reader-bar')) return;
 
-    const node = caret.startContainer;
+    const node = caret.n;
     if (!node || node.nodeType !== 3) return;
     const txt = node.nodeValue || '';
     if (!txt.length) return;
-    let a = caret.startOffset;
+
+    let a = Math.max(0, Math.min(caret.o, txt.length - 1));
     let b = a + 1;
     if (a >= txt.length) { a = txt.length - 1; b = txt.length; }
     if (a < 0) return;
@@ -762,11 +866,11 @@
   function onDragMove(e) {
     if (!hlDrag) return;
     e.preventDefault();
-    const caret = caretAt(e.clientX, e.clientY - 16);   // 圆点在文字下方，往上探一行
+    const caret = caretFromPoint(e.clientX, e.clientY - 16);   // 圆点在文字下方，往上探一行
     if (!caret) return;
-    const el = nodeEl(caret.startContainer);
+    const el = nodeEl(caret.n);
     if (!el || !viewReader.contains(el)) return;
-    const pt = { n: caret.startContainer, o: caret.startOffset };
+    const pt = { n: caret.n, o: caret.o };
 
     if (hlDrag === 'start') {
       if (cmpPoints(pt, hlTo) > 0) { hlFrom = hlTo; hlTo = pt; hlDrag = 'end'; }
@@ -797,50 +901,135 @@
     h.addEventListener('pointercancel', endDrag);
   });
 
-  /* 触屏双击：两次落下都在 340ms / 40px 内才算 */
+  /* 触屏手势：双击 / 长按 / 顶栏「高亮」按钮开的点选模式
+     —— iOS 的 Safari 双击会先被系统当成缩放，所以准备了三套入口，
+        任何一套能用也不会卡住用户 */
+  const DBL_MS = 430;      // 两次轻点的最长间隔（iOS 比桌面慢一点）
+  const DBL_PX = 46;       // 两次落点允许的偏移
+  const TAP_MOVE = 14;     // 超过这个位移就算滚动，不是轻点
+  const LONG_MS = 500;     // 按住多久开始选字
+
   let lastTap = null;
   let tapFrom = null;
+  let longTimer = 0;
+  let hlPick = false;      // 点选模式
+
+  function setPickMode(on) {
+    hlPick = !!on;
+    document.body.classList.toggle('hl-picking', hlPick);
+    const tip = document.getElementById('hlTip');
+    if (tip) tip.hidden = !hlPick;
+  }
+
+  function resetTap() {
+    lastTap = null;
+    tapFrom = null;
+  }
+
+  function stopLong() {
+    if (longTimer) { clearTimeout(longTimer); longTimer = 0; }
+  }
+
+  function fireHl(x, y) {
+    hlGuardUntil = Date.now() + 800;
+    startHlAt(x, y);
+    setPickMode(false);
+  }
 
   viewReader.addEventListener('touchstart', e => {
-    if (e.touches.length !== 1) { lastTap = null; tapFrom = null; return; }
-    tapFrom = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    if (e.touches.length !== 1) { resetTap(); stopLong(); return; }
+    const t = e.touches[0];
+    tapFrom = { x: t.clientX, y: t.clientY, long: false };
+    stopLong();
+    longTimer = setTimeout(() => {
+      longTimer = 0;
+      if (!tapFrom || tapFrom.long) return;
+      tapFrom.long = true;
+      if (hlRange) return;                 // 已经有选区，别重复建
+      fireHl(tapFrom.x, tapFrom.y);
+    }, LONG_MS);
   }, { passive: true });
 
   viewReader.addEventListener('touchmove', e => {
-    if (!tapFrom || !e.touches[0]) return;
-    if (Math.hypot(e.touches[0].clientX - tapFrom.x, e.touches[0].clientY - tapFrom.y) > 12) {
-      tapFrom = null;
-      lastTap = null;
+    if (!tapFrom) return;
+    const t = e.touches[0];
+    if (!t) return;
+    if (Math.hypot(t.clientX - tapFrom.x, t.clientY - tapFrom.y) > TAP_MOVE) {
+      stopLong();
+      resetTap();
     }
   }, { passive: true });
 
   viewReader.addEventListener('touchend', e => {
     if (e.touches.length) return;
     const t = e.changedTouches[0];
-    if (!t || !tapFrom) { tapFrom = null; return; }
-    const moved = Math.hypot(t.clientX - tapFrom.x, t.clientY - tapFrom.y);
+    const from = tapFrom;
+    stopLong();
     tapFrom = null;
-    if (moved > 12) return;
+    if (!t || !from) return;
+    if (from.long) { lastTap = null; return; }
+    if (Math.hypot(t.clientX - from.x, t.clientY - from.y) > TAP_MOVE) return;
+
+    if (hlPick) {                          // 点选模式：一次轻点就选字
+      e.preventDefault();
+      fireHl(t.clientX, t.clientY);
+      return;
+    }
+
     const now = Date.now();
-    if (lastTap && now - lastTap.t < 340 && Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < 40) {
+    const isDouble = lastTap && now - lastTap.t < DBL_MS &&
+      Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < DBL_PX;
+    if (isDouble) {
       lastTap = null;
       e.preventDefault();
-      startHlAt(t.clientX, t.clientY);
+      fireHl(t.clientX, t.clientY);
     } else {
       lastTap = { t: now, x: t.clientX, y: t.clientY };
     }
   }, { passive: false });
 
+  /* iOS 有时会把第二次轻点变成 touchcancel（系统在判断手势），这一下也得算数，
+     否则用户会觉得"双击了但没反应" */
+  viewReader.addEventListener('touchcancel', e => {
+    const t = e.changedTouches && e.changedTouches[0];
+    const from = tapFrom;
+    stopLong();
+    tapFrom = null;
+    if (!t || !from || from.long) return;
+    if (Math.hypot(t.clientX - from.x, t.clientY - from.y) > TAP_MOVE) return;
+    const now = Date.now();
+    const isDouble = lastTap && now - lastTap.t < DBL_MS &&
+      Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < DBL_PX;
+    if (isDouble) {
+      lastTap = null;
+      fireHl(t.clientX, t.clientY);
+    } else {
+      lastTap = { t: now, x: t.clientX, y: t.clientY };
+    }
+  }, { passive: true });
+
   /* 鼠标双击 */
   viewReader.addEventListener('dblclick', e => {
+    if (e.target.closest && e.target.closest('.hl-handle, .sel-pop, .reader-bar')) return;
     e.preventDefault();
-    startHlAt(e.clientX, e.clientY);
+    fireHl(e.clientX, e.clientY);
   });
 
   document.addEventListener('pointerdown', e => {
     if (e.target.closest && e.target.closest('.hl-handle')) return;
     if (!selPop.hidden && !selPop.contains(e.target)) hideSelPop();
   });
+
+  /* 顶栏「高亮」按钮：给 iOS 这类双击不可靠的环境留一个必能用的入口 */
+  const btnHl = document.getElementById('btnHl');
+  if (btnHl) {
+    btnHl.addEventListener('click', e => {
+      e.stopPropagation();
+      setPickMode(!hlPick);
+    });
+  }
+  const hlTipCancel = document.getElementById('hlTipCancel');
+  if (hlTipCancel) hlTipCancel.addEventListener('click', () => setPickMode(false));
 
   /* ================= 笔记编辑弹窗 ================= */
   function openComposer(page, quote) {

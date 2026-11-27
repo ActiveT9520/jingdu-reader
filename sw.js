@@ -1,5 +1,5 @@
 /* 静读 Service Worker：让第二次打开走本地缓存，跨境线路慢也不怕 */
-const VERSION = 'v2';
+const VERSION = 'v3';
 const SHELL = 'jingdu-shell-' + VERSION;
 const RUNTIME = 'jingdu-rt-' + VERSION;
 

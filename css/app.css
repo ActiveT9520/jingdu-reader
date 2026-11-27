@@ -489,6 +489,9 @@ body.reading-open .tabbar{display:none;}
 .textLayer{
   position:absolute;inset:0;overflow:hidden;line-height:1;text-align:initial;
   color:transparent;pointer-events:auto;
+  /* iOS 默认会把双击当缩放，手势就轮不到我们了；manipulation 只禁双击缩放，滚动和捏合照旧 */
+  touch-action:manipulation;
+  -webkit-touch-callout:none;
 }
 .textLayer span{
   position:absolute;white-space:pre;transform-origin:0% 0%;cursor:text;
@@ -518,6 +521,8 @@ body.reading-open .tabbar{display:none;}
   font-family:var(--rff,var(--serif));
   color:var(--r-fg);
   overflow-wrap:break-word;
+  touch-action:manipulation;
+  -webkit-touch-callout:none;
 }
 .reflow p{margin:0 0 1.05em;text-align:left;hyphens:auto;-webkit-hyphens:auto;}
 .reflow mark.hl-text{
@@ -614,6 +619,30 @@ body.reading .progress-pill{opacity:0;}
   .sel-pop button{padding:8px;font-size:12.5px;gap:4px;}
   .sel-pop button svg{width:14px;height:14px;}
 }
+
+/* 顶栏「高亮」→ 点选模式的提示条 */
+.hl-tip{
+  position:fixed;left:50%;z-index:125;
+  top:calc(58px + var(--safe-t));
+  transform:translateX(-50%);
+  display:flex;align-items:center;gap:8px;
+  max-width:calc(100vw - 24px);
+  background:rgba(36,31,25,.94);color:#fff;
+  font-size:12.5px;line-height:1.2;white-space:nowrap;
+  padding:8px 8px 8px 14px;border-radius:999px;
+  box-shadow:0 8px 26px rgba(0,0,0,.3);
+  animation:tipIn .16s ease;
+}
+@keyframes tipIn{from{opacity:0;transform:translate(-50%,-6px);}}
+.hl-tip span{opacity:.92;}
+.hl-tip button{
+  flex:none;font-size:12px;color:#fff;
+  padding:5px 10px;border-radius:999px;
+  background:rgba(255,255,255,.16);
+}
+.hl-tip button:active{background:rgba(255,255,255,.28);}
+body.hl-picking .textLayer span{cursor:crosshair;}
+body.hl-picking .reflow p{cursor:crosshair;}
 
 /* 双击高亮：预览色带 + 首尾拖拽圆点 */
 .hl-sel-layer{

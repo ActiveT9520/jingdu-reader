@@ -154,6 +154,9 @@
       <div class="reader-sub" id="readerSub">第 1 / 1 页</div>
     </div>
     <div class="reader-actions">
+      <button class="icon-btn" data-act="hl" id="btnHl" title="高亮正文（轻点一个字开始）">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4.5L19 9.5l-4.5-4.5L4 15.5z"/><path d="M14.5 5l4.5 4.5"/></svg>
+      </button>
       <button class="icon-btn" data-act="mode" id="btnMode" title="切换原版 / 文字模式">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"/></svg>
       </button>
@@ -172,6 +175,11 @@
   </main>
 
   <div class="progress-pill" id="progressPill"><b id="pillPct">0%</b><span id="pillPage">1 / 1</span></div>
+
+  <div class="hl-tip" id="hlTip" hidden>
+    <span>轻点正文里的字，开始高亮</span>
+    <button id="hlTipCancel">取消</button>
+  </div>
 
   <div class="pager" id="pager">
     <button data-act="prev" aria-label="上一页">‹</button>
