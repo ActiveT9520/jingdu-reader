@@ -31,6 +31,7 @@
 
   /* ---------- 封面：取第一页渲染成缩略图 ---------- */
   async function inspectPdf(file) {
+    await JD.loadPdf();
     const buf = new Uint8Array(await file.arrayBuffer());
     const task = pdfjsLib.getDocument({ data: buf, isEvalSupported: false });
     const pdf = await task.promise;

@@ -5,7 +5,7 @@
   const $ = s => document.querySelector(s);
   const { esc, clamp } = JD.util;
 
-  pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+  /* PDF 引擎改为按需加载，worker 路径在 js/pdf-loader.js 里设置 */
 
   const viewShelf = $('#viewShelf');
   const viewReader = $('#viewReader');
@@ -645,6 +645,9 @@
     if (!('ontouchstart' in window)) {
       document.body.classList.add('has-hover');
     }
+
+    /* 书架已经可见，再空闲时悄悄把 PDF 引擎取下来 */
+    if (JD.prefetchPdf) JD.prefetchPdf();
   }
 
   window.JD.app = { openBook, backToShelf, showShelf, openSettings, openNotes, goTab };

@@ -138,7 +138,8 @@
       this.el.reflow.hidden = true;
       this.reflowBuilt = false;
       this.el.scroll.scrollTop = 0;
-      this.applySettings({});      let data;
+      this.applySettings({});
+      let data;
       try {
         data = new Uint8Array(await blob.arrayBuffer());
       } catch (e) {
@@ -148,6 +149,8 @@
       }
 
       try {
+        this.setStatus('正在准备阅读引擎…');
+        await JD.loadPdf();
         this.loadTask = pdfjsLib.getDocument({
           data,
           cMapUrl: 'vendor/cmaps/',
