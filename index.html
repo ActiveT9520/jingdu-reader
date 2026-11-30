@@ -42,6 +42,17 @@
 
   <!-- ---------- 首页：最近阅读 ---------- -->
   <div class="tabpage" id="tabHome">
+    <div class="rt-card" id="rtCard">
+      <div class="rt-top">
+        <div class="rt-kicker">今日阅读<span class="rt-streak" id="rtStreak" hidden></span></div>
+        <div class="rt-cap">近 7 天</div>
+      </div>
+      <div class="rt-bottom">
+        <div class="rt-val"><b id="rtNum">0</b><span id="rtUnit">分钟</span></div>
+        <div class="rt-bars" id="rtBars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+    </div>
+
     <div class="hero" id="hero" hidden>
       <div class="hero-cover" id="heroCover"></div>
       <div class="hero-main">
@@ -370,6 +381,7 @@
 <script src="js/pdf-loader.js"></script>
 <script src="js/db.js"></script>
 <script src="js/store.js"></script>
+<script src="js/readtime.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/shelf.js"></script>
 <script src="js/notes-page.js"></script>

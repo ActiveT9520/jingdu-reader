@@ -63,7 +63,7 @@
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
     window.scrollTo(0, 0);
-    if (tab === 'home') { refreshBrandSub(); JD.shelf.renderHome(); }
+    if (tab === 'home') { refreshBrandSub(); JD.shelf.renderHome(); JD.readTime.paint(); }
     else if (tab === 'shelf') { JD.shelf.render(); JD.shelf.updateStorage(); }
     else JD.notesPage.render();
   }
@@ -99,6 +99,7 @@
       hideSelPop();
       renderNotes();
       await JD.reader.open(meta, blob, { startPage: opts.startPage });
+      JD.readTime.start();
     } finally {
       openingId = null;
     }
@@ -117,6 +118,7 @@
     if (!viewReader.hidden) {
       hideSelPop();
       setBoxMode(false);
+      JD.readTime.stop();
       JD.reader.destroy();
       viewReader.hidden = true;
       viewShelf.hidden = false;
@@ -129,6 +131,7 @@
       syncChromeTheme();
       JD.shelf.refresh();
       JD.shelf.updateStorage();
+      JD.readTime.paint();
     }
   }
 
