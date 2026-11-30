@@ -1,5 +1,5 @@
 /* 积极书房 Service Worker：让第二次打开走本地缓存，跨境线路慢也不怕 */
-const VERSION = 'v15';
+const VERSION = 'v16';
 const SHELL = 'jingdu-shell-' + VERSION;
 const RUNTIME = 'jingdu-rt-' + VERSION;
 
@@ -15,6 +15,7 @@ const SHELL_FILES = [
   './js/pdf-loader.js',
   './js/db.js',
   './js/store.js',
+  './js/readtime.js',
   './js/ui.js',
   './js/shelf.js',
   './js/notes-page.js',
